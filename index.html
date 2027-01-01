@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>星球粉碎者</title>
+<meta name="description" content="第一人稱太空射擊遊戲：擊碎會反擊的九顆行星，再擊倒太陽。">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
-<link rel="stylesheet" href="css/style.css">
+
 </head>
 <body>
 <div id="stage"><canvas id="c" aria-label="星球粉碎者遊戲畫面"></canvas></div>
@@ -53,17 +55,16 @@
     <canvas id="mini" aria-label="航線小地圖"></canvas>
     <div class="tools">
       <button id="bPause" type="button" aria-label="暫停">❚❚</button>
-      <button id="bMute" type="button" aria-label="音效開關" aria-pressed="false">音效</button>
-      <button id="bFull" type="button" aria-label="全螢幕">全螢幕</button>
-      <button id="bSens" type="button" aria-label="靈敏度">靈敏度 中</button>
-      <button id="bInv" type="button" aria-label="上下操作反轉" aria-pressed="false" title="上下反轉">上下</button>
+      <button id="bMute" type="button" aria-pressed="false">聲音</button>
       <button id="bFull" type="button" aria-label="全螢幕" title="全螢幕">⛶</button>
     </div>
   </div>
 </div>
 
+<div id="attack" role="alert" hidden><b></b><span></span><div class="track"><i></i></div></div>
 <div id="news" aria-live="polite"></div>
 <div id="cap"><b></b><span></span></div>
+<div id="fade"></div>
 <div id="count"></div>
 <div id="stick"><div id="knob"></div></div>
 <button id="bFire" class="tbtn" type="button" aria-label="射擊">射擊</button>
@@ -71,36 +72,80 @@
 <button id="bBoost" class="tbtn" type="button" aria-label="加速">加速</button>
 <button id="bThrust" class="tbtn" type="button" aria-label="推進">推進</button>
 <button id="bBrake" class="tbtn" type="button" aria-label="煞車">煞車</button>
-<div id="keys">滑鼠 瞄準　左鍵 射擊　右鍵 開鏡　E 炸彈　W 推進／S 煞車　A／D 左右平移　空白 上升　Ctrl 下降　Shift 加速　F 全螢幕　Esc 暫停</div>
+<div id="keys">滑鼠 瞄準　左鍵 射擊　右鍵 開鏡　E 炸彈　W 推進／S 煞車　A／D 左右平移　空白 上升　C 下降　Shift 加速　F 全螢幕　Esc 暫停</div>
 
 <div class="overlay" id="ovMenu">
   <div class="card">
-    <div class="eyebrow">Planet Breaker · 清空太陽系</div>
+    <div class="eyebrow">Planet Breaker</div>
     <h1>星球<span>粉碎者</span></h1>
-    <p class="lede">你是一架太空戰鬥機，遊蕩太陽系把太陽系的行星都擊碎吧！</p>
-    <ul class="rules">
-      <li><b>起始位置：玩家出生點位於地球附近。</b></li>
-      <li><b>引力飛行：</b>玩家本身也會受到星球引力。靠近行星會被拉住，離太陽太近會逐漸燒成灰燼。</li>
-      <li><b>打碎行星：</b>行星越大血量越多，血量歸零後該行星就會崩解，將所有行星都擊碎吧！</li>
-      <li><b>防禦戰艦：</b>戰鬥機、太空梭、戰艦散佈在各處，注意它們的攻擊。</li>
-      <li><b>連擊與強化：</b>連擊倍率最高 ×5；每擊碎一顆行星可三選一強化。太陽將會是最終 Boss，最後才能打。</li>
-      <li class="k"><b>操作：</b>左鍵射擊，右鍵／E 炸彈。<b>W 推進、S 煞車（相對最近行星）、A／D 平移、空白鍵上升、C 下降、Shift 強力推進</b>。方向鍵 ↑↓ 推進／煞車、←→ 純平移（機身不傾斜），視角只由滑鼠控制。F 全螢幕。</li>
-      <li class="t"><b>操作：</b>左半邊拖曳瞄準；右側「推進」前進、「煞車」減速、「加速」強力推進，另有「射擊」「炸彈」。</li>
-    </ul>
-    <div class="actions"><button id="bStart" class="primary" type="button">出擊</button><button id="bFullM" type="button">全螢幕 (F)</button></div>
+    <p class="lede">駕駛一架戰鬥機，擊碎太陽系的九顆行星。它們會還手。</p>
+    <div class="actions">
+      <button id="bStart" class="primary" type="button">出擊</button>
+      <button id="bSettings" type="button" aria-expanded="false" aria-controls="menuSettings">設定</button>
+      <button id="bFullM" type="button">全螢幕</button>
+    </div>
+    <div class="settings" id="menuSettings" hidden></div>
     <p class="credit" id="fsNote"></p>
-    <p class="credit">虛構的娛樂遊戲，請勿在現實中炸星球。行星依真實軌道順序排列，距離與尺寸經過壓縮；貼圖來自 NASA、Solar System Scope、Planet Pixel Emporium 等。</p>
+    <p class="credit">虛構的娛樂遊戲。行星依真實軌道順序排列，距離與尺寸經過壓縮；貼圖來自 NASA、Solar System Scope、Planet Pixel Emporium 等。</p>
+  </div>
+</div>
+
+<div class="overlay" id="ovBrief" hidden>
+  <div class="card brief">
+    <header>
+      <div class="eyebrow">任務簡報</div>
+      <h2>擊碎九顆行星，再擊倒太陽</h2>
+    </header>
+    <div class="goals">
+      <section>
+        <h3>通關條件</h3>
+        <p>擊碎全部九顆行星後，太陽與四位守衛會現身。擊倒太陽即通關。</p>
+        <p class="fail">船體歸零或墜入太陽，任務失敗。</p>
+      </section>
+      <section>
+        <h3>行星會攻擊你</h3>
+        <p>行星發光代表正在蓄力，畫面上方會顯示招式與閃避方法。</p>
+        <p class="win">完全躲過可修復船體；攻擊後有 3 秒破綻，傷害加倍。</p>
+      </section>
+      <section>
+        <h3>控制機炮熱度</h3>
+        <p>連續射擊會升溫。超過 60% 進入熾熱，傷害 ×1.6。</p>
+        <p class="fail">升到 100% 會鎖住，要降到 15% 才能再開火。</p>
+      </section>
+    </div>
+    <div class="controls k">
+      <div><kbd>滑鼠</kbd>瞄準</div>
+      <div><kbd>左鍵</kbd>射擊</div>
+      <div><kbd>右鍵</kbd>狙擊鏡</div>
+      <div><kbd>E</kbd>炸彈</div>
+      <div><kbd>W</kbd><kbd>S</kbd>推進／煞車</div>
+      <div><kbd>A</kbd><kbd>D</kbd>左右平移</div>
+      <div><kbd>空白</kbd><kbd>C</kbd>上升／下降</div>
+      <div><kbd>Shift</kbd>加速閃避</div>
+    </div>
+    <div class="controls t">
+      <div><kbd>左半邊拖曳</kbd>瞄準</div>
+      <div><kbd>射擊</kbd>按住連射</div>
+      <div><kbd>推進</kbd><kbd>煞車</kbd>前進／減速</div>
+      <div><kbd>加速</kbd>快速閃避</div>
+    </div>
+    <p class="tip">建議先打水星與火星。每擊碎一顆行星可以選一項強化，並修復 25% 船體。</p>
+    <div class="actions">
+      <button id="bGo" class="primary" type="button">確認，開始倒數</button>
+      <button id="bBack" type="button">返回</button>
+    </div>
   </div>
 </div>
 
 <div class="overlay" id="ovPause" hidden>
   <div class="card">
     <h2>暫停中</h2>
-    <p class="lede">按「繼續」回到戰鬥，電腦版會重新鎖定滑鼠。</p>
+    <p class="lede">建議攻打順序：水星、火星、地球、金星、冥王星、海王星、天王星、土星、木星</p>
+    <div class="settings"></div>
     <div class="actions">
       <button id="bResume" class="primary" type="button">繼續</button>
       <button id="bRestartP" type="button">重新出擊</button>
-      <button id="bFullP" type="button">全螢幕 (F)</button>
+      <button id="bFullP" type="button">全螢幕</button>
     </div>
   </div>
 </div>
@@ -122,14 +167,12 @@
     <p class="lede" id="endText"></p>
     <div id="endScore">0</div>
     <dl class="stats" id="endStats"></dl>
-    <div class="actions"><button id="bAgain" class="primary" type="button">再炸一次</button></div>
+    <div class="actions"><button id="bAgain" class="primary" type="button">再次出擊</button></div>
   </div>
 </div>
 
 <div id="msg">載入天體貼圖中…</div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
-<script src="js/textures.js"></script>
-<script src="js/main.js"></script>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>
