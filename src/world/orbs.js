@@ -34,10 +34,3 @@ export const orbs = [];
     }
   }
 })();
-
-/* speed lines & trail particles */
-export const NL = 420,
-  linePos = new Float32Array(NL * 6),
-  lineBase = new Float32Array(NL * 3);
-export const lineGeo = new THREE.BufferGeometry();
-lineGeo.setAttribute('position', new THREE.BufferAttribute(linePos, 3));

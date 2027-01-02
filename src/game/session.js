@@ -8,18 +8,19 @@ export let mode = 'menu'; // menu | brief | ready | play | pick | pause | over
 export let game = null;
 export const HULL_MAX = 100,
   ENERGY_MAX = 100;
+/* 飛行手感（flight.js）。速度單位是每秒世界單位，後三項是每秒追上目標速度的比率。 */
+export const FLIGHT = {
+  cruise: 430,
+  boost: 1050,
+  reverse: 190,
+  strafe: 330,
+  dash: 1150, // 側閃瞬間速度
+  dashCost: 20, // 側閃消耗的推進能量
+  dashWait: 0.55, // 兩次側閃的最短間隔
+  coast: 0.5, // 放開油門後前進速度消退的快慢；越小漂越遠
+  settle: 1.7, // 放開平移後側向速度消退的快慢
+};
 export const SPEED_BASE = 300,
-  SPEED_BOOST = 700,
-  SPEED_CRUISE = 300,
-  SPEED_IDLE = 130,
-  STRAFE_V = 150,
-  LIFT_V = 120,
-  ACC_MAIN = 190,
-  ACC_BOOST = 520,
-  ACC_SIDE = 130,
-  ACC_BRAKE = 240,
-  VMAX = 800,
-  VMAX_BOOST = 1150,
   MU_SUN = 9.77e6,
   GRAVITY_SCALE = 3.6,
   YAW_RATE = 0.8,
@@ -40,9 +41,7 @@ export const GRAV = {
   neptune: 11.2,
   pluto: 0.62,
 };
-export const tmpAcc = new V3(),
-  tmpG = new V3(),
-  tmpRel = new V3(),
+export const tmpG = new V3(),
   refVel = new V3(),
   gGrav = new V3();
 export const PLANET_REWARDS = {

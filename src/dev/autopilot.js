@@ -4,7 +4,9 @@ import { V3 } from '../core/scene.js';
 import { SUN_R } from '../data/solarSystem.js';
 import { bodies } from '../world/planets.js';
 import { enemies } from '../combat/enemies.js';
-import { hazards, planetAttack } from '../combat/planetAttacks.js';
+import { hazards, waves } from '../combat/attackField.js';
+import { meteors } from '../combat/meteors.js';
+import { planetAttack } from '../combat/planetAttacks.js';
 import { boss } from '../combat/sunBoss.js';
 import { forwardOf } from '../game/session.js';
 
@@ -33,6 +35,13 @@ function chooseTarget(game) {
     }
   }
   if (nearest) return nearest;
+  // 靠近的隕石與感應雷要先打掉
+  for (const one of meteors) {
+    const distance = one.alive ? one.pos.distanceTo(game.pos) : Infinity;
+    if (distance < 420 && (!nearest || distance < nearest.distance))
+      nearest = { pos: one.pos, vel: one.vel, radius: one.radius, standoff: 300, distance };
+  }
+  if (nearest) return nearest;
   if (boss.alive) return { pos: boss.pos, vel: STILL, radius: SUN_R, standoff: 1700, big: true };
   const id = PLANET_ORDER.find((name) => bodies[name].state === 'alive');
   return id && { pos: bodies[id].pos, vel: bodies[id].vel, radius: bodies[id].R, standoff: 750, big: true };
@@ -48,6 +57,8 @@ export function autopilot(game) {
     strafe: 0,
     lift: 0,
     boost: false,
+    dash: false,
+    scoped: false,
     fire: false,
     bomb: false,
   };
@@ -59,7 +70,7 @@ export function autopilot(game) {
   const toTarget = offset.clone().normalize();
 
   // 瞄準預測位置
-  const aim = offset.clone().addScaledVector(target.vel, offset.length() / 3000);
+  const aim = offset.clone().addScaledVector(target.vel, offset.length() / 4200);
   const yawError = Math.atan2(
     Math.sin(Math.atan2(-aim.x, -aim.z) - game.yaw),
     Math.cos(Math.atan2(-aim.x, -aim.z) - game.yaw),
@@ -88,6 +99,15 @@ export function autopilot(game) {
   input.strafe = press(error.dot(right));
   input.lift = press(error.dot(up));
   input.boost = error.dot(forward) > 180 && game.energy > 25;
+
+  // 衝擊波即將到達時側閃
+  const incoming = waves.some(
+    (wave) => !wave.passed && (game.pos.distanceTo(wave.center) - wave.radius) / wave.speed < 0.14,
+  );
+  if (incoming) {
+    input.strafe = input.strafe || 1;
+    input.dash = true;
+  }
 
   // 熱度快滿就停火，冷卻後再開
   if (game.heat > 0.94) cooling = true;

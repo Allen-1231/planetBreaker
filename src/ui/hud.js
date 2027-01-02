@@ -1,18 +1,22 @@
 import { state } from '../core/state.js';
 import { $, DPR, V3, camera } from '../core/scene.js';
 import { ORDER, PLANETS, SUN_R } from '../data/solarSystem.js';
+import { POWER } from '../data/upgrades.js';
 import { bodies } from '../world/planets.js';
-import { KMS, fwd, game, mode, tmpA } from '../game/session.js';
+import { KMS, game, mode, tmpA } from '../game/session.js';
 import { enemies } from '../combat/enemies.js';
-import { clampN, comboMult } from '../game/score.js';
-import { attackBanner, hazards, planetAttack } from '../combat/planetAttacks.js';
-import { HOT_ZONE } from '../combat/weapons.js';
+import { clampN, comboMult, comboSeconds } from '../game/score.js';
+import { hazards } from '../combat/attackField.js';
+import { attackBanner, planetAttack } from '../combat/planetAttacks.js';
+import { hotDamage, hotZone } from '../combat/weapons.js';
 import { sfx } from '../audio/sfx.js';
 import { boss } from '../combat/sunBoss.js';
 import { objective } from '../combat/targeting.js';
 import { totalScore } from '../game/flow.js';
 import { uiS } from '../input/input.js';
 import { Hh, W } from '../render/camera.js';
+import { drawCrosshair } from './crosshair.js';
+import { drawDamageNumbers } from './damageNumbers.js';
 
 /* ---------- HUD builders ---------- */
 export const pipsEl = $('pips'),
@@ -114,7 +118,6 @@ export let heatFill = $('heatFill'),
   tgtName = $('tgtName'),
   tgtFill = $('tgtFill'),
   tgtOut = $('tgtOut'),
-  crossEl = $('cross'),
   scoreEl = $('score'),
   lastSpeedTxt = '',
   dispScore = 0;
@@ -184,30 +187,6 @@ function drawAttackerArrow() {
   mk.restore();
 }
 
-/* 準星旁的熱度弧：刻度線右側是熾熱區，不必把視線移到角落就能判斷何時停火。 */
-function drawHeatArc() {
-  if (mode !== 'play' || (game.heat < 0.02 && !game.overheat)) return;
-  mkV.copy(game.pos).addScaledVector(fwd, 700).project(camera);
-  const x = (mkV.x * 0.5 + 0.5) * mkCv.width;
-  const y = (-mkV.y * 0.5 + 0.5) * mkCv.height;
-  const radius = 34 * DPR;
-  const from = Math.PI * 0.75;
-  const sweep = Math.PI * 1.5;
-  const arc = (start, end, color, width, alpha) => {
-    mk.strokeStyle = color;
-    mk.lineWidth = width * DPR;
-    mk.globalAlpha = alpha;
-    mk.beginPath();
-    mk.arc(x, y, radius, from + sweep * start, from + sweep * end);
-    mk.stroke();
-  };
-  arc(0, 1, '#ffffff', 2, 0.14);
-  arc(HOT_ZONE, 1, '#ffb04a', 2, 0.5);
-  const color = game.overheat ? '#ff4a3a' : game.heat >= HOT_ZONE ? '#ffb04a' : '#7fe3ff';
-  const blink = game.overheat ? 0.55 + 0.4 * Math.sin(performance.now() / 60) : 0.95;
-  arc(0, Math.min(1, game.heat), color, 4, blink);
-}
-
 const attackEl = $('attack');
 let attackText = '';
 function updateAttackBanner() {
@@ -222,6 +201,21 @@ function updateAttackBanner() {
     attackEl.children[1].textContent = banner.hint;
   }
   attackEl.children[2].firstChild.style.transform = `scaleX(${banner.progress.toFixed(3)})`;
+}
+
+/* 有時間限制的強化狀態，只在擁有時顯示。 */
+const shieldChip = $('chipShield');
+const swarmChip = $('chipSwarm');
+function updateStatusChips() {
+  const { shield, swarm } = game.up;
+  shieldChip.hidden = !shield;
+  swarmChip.hidden = !swarm;
+  if (shield) {
+    const waiting = game.shieldWait > 0;
+    shieldChip.textContent = waiting ? `護盾 ${Math.ceil(game.shieldWait)} 秒` : '護盾就緒';
+    shieldChip.className = waiting ? 'chip' : 'chip on';
+  }
+  if (swarm) swarmChip.textContent = `飛彈 ${game.swarmCount}/${POWER.swarmEvery}`;
 }
 
 export function drawMarkers() {
@@ -293,7 +287,6 @@ export function drawMarkers() {
   }
   drawHazards(f);
   drawAttackerArrow();
-  drawHeatArc();
   if (boss.alive) {
     const bsc = mark(boss.pos, SUN_R, '#ffa040', boss, '太陽');
     if (boss.stage === 2)
@@ -318,11 +311,11 @@ export function updateHud(dt) {
   enOut.textContent = Math.round(game.energy) + '%';
   timerEl.textContent = fmtT(game.t);
   heatFill.style.width = game.heat * 100 + '%';
-  heatFill.className = game.overheat ? 'low' : game.heat >= HOT_ZONE ? 'mid' : '';
+  heatFill.className = game.overheat ? 'low' : game.heat >= hotZone() ? 'mid' : '';
   heatOut.textContent = game.overheat
     ? '過熱鎖定'
-    : game.heat >= HOT_ZONE
-      ? '熾熱 傷害 ×1.6'
+    : game.heat >= hotZone()
+      ? '熾熱 傷害 ×' + hotDamage().toFixed(1)
       : Math.round(game.heat * 100) + '%';
   bombEl.textContent = '炸彈 ' + game.bombs;
   $('bBomb').textContent = '炸彈 ' + game.bombs;
@@ -391,28 +384,20 @@ export function updateHud(dt) {
   }
   vigEl.style.setProperty('--vc', vc);
   vigEl.style.opacity = mode === 'play' || mode === 'pause' ? vig.toFixed(2) : 0;
-  // crosshair
-  tmpA.copy(game.pos).addScaledVector(fwd, 700).project(camera);
-  crossEl.style.transform =
-    tmpA.z < 1
-      ? 'translate(' +
-        ((tmpA.x * 0.5 + 0.5) * W).toFixed(1) +
-        'px,' +
-        ((-tmpA.y * 0.5 + 0.5) * Hh).toFixed(1) +
-        'px)'
-      : 'translate(-999px,-999px)';
-  crossEl.dataset.hit = state.crossHit > 0 ? state.crossKind : '';
   state.crossHit = Math.max(0, state.crossHit - dt);
-  crossEl.classList.toggle('hot', game.overheat);
-  crossEl.classList.toggle('lock', !!game.lock);
   if (game.combo > 0) {
     comboEl.style.display = 'block';
     comboN.textContent = '×' + comboMult();
     comboT.textContent = '連擊 ' + game.combo;
-    comboB.style.width = Math.max(0, (game.comboT / (4.2 + 1.2 * game.up.chain)) * 100) + '%';
+    comboB.style.width = Math.max(0, (game.comboT / comboSeconds()) * 100) + '%';
     comboEl.className = 'm' + comboMult();
   } else comboEl.style.display = 'none';
   drawMarkers();
+  if (mode === 'play') {
+    drawDamageNumbers(mk, dt, uiS);
+    drawCrosshair(mk, dt, uiS);
+  }
+  updateStatusChips();
   // nav marker to target
   if (T0 && mode === 'play') {
     tmpA.copy(T0.pos).project(camera);

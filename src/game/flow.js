@@ -4,8 +4,9 @@ import { $, V3, scene } from '../core/scene.js';
 import { ORDER, SUN_R } from '../data/solarSystem.js';
 import { bodies, clearScars } from '../world/planets.js';
 import { sunGlow, sunMesh } from '../world/sun.js';
-import { glowSprite } from '../core/glow.js';
+import { glowSprite, glowTex } from '../core/glow.js';
 import { shipG } from '../world/playerShip.js';
+import { fleetReady } from '../world/shipModels.js';
 import { ZERO, belt, dummy, rings } from '../world/asteroids.js';
 import { orbs } from '../world/orbs.js';
 import { fmtN, fmtT } from '../ui/hud.js';
@@ -19,8 +20,12 @@ import { startCountdown } from './countdown.js';
 import { newsEl } from '../ui/news.js';
 import { ENERGY_MAX, HULL_MAX, game, mode, setGame, assignMode } from './session.js';
 import { NBEAM, bulletAlive, clearBeam } from '../combat/bullets.js';
-import { fbTex } from '../fx/explosions.js';
-import { clearPfx } from '../fx/breakup.js';
+import { clearFlares } from '../fx/flares.js';
+import { clearPfx } from '../fx/pfx.js';
+import { clearPlanetBreak } from '../fx/planetBreak.js';
+import { clearStreaks } from '../fx/tracers.js';
+import { clearMeteors } from '../combat/meteors.js';
+import { clearDamageNumbers } from '../ui/damageNumbers.js';
 import { ND, dLife, debMesh } from '../fx/debris.js';
 import { resetDrones } from '../combat/enemies.js';
 import { newUp } from './upgrades.js';
@@ -47,7 +52,12 @@ export const bombObj = { alive: false, life: 0, pos: new V3(), vel: new V3(), me
     new THREE.SphereGeometry(3.5, 14, 10),
     new THREE.MeshBasicMaterial({ color: 0xffe0a0 }),
   );
-  m.add(glowSprite(46, fbTex));
+  const halo = glowTex([
+    [0, 'rgba(255,240,200,1)'],
+    [0.25, 'rgba(255,170,60,0.6)'],
+    [1, 'rgba(255,80,20,0)'],
+  ]);
+  m.add(glowSprite(52, halo));
   m.visible = false;
   scene.add(m);
   bombObj.mesh = m;
@@ -128,8 +138,25 @@ export function newGame() {
     lock: null,
     chillT: 0,
     sinceShot: 0,
-    sv: 0,
-    lv: 0,
+    dashHeld: false,
+    dashT: 0, // 側閃剩餘時間；大於 0 時無敵
+    dashWait: 0,
+    dashX: 0,
+    dashY: 0,
+    restT: 1, // 停止加速多久了
+    recoil: [0, 0], // 左、右機炮的後座力，1 代表剛開火
+    railReady: 1,
+    shieldWait: 0,
+    swarmCount: 0,
+    drones: [0, 1].map(() => ({
+      active: false,
+      offset: new V3(),
+      aim: new V3(0, 0, -1),
+      reload: 0,
+      kick: 0,
+    })),
+    hitPl: null,
+    hitPlT: -99,
   });
   game.camYaw = game.yaw;
   game.camPitch = game.pitch;
@@ -162,6 +189,11 @@ export function newGame() {
     if (B.ring) B.ring.visible = true;
   });
   clearPfx();
+  clearFlares();
+  clearStreaks();
+  clearPlanetBreak();
+  clearMeteors();
+  clearDamageNumbers();
   bulletAlive.fill(0);
   bombObj.alive = false;
   bombObj.mesh.visible = false;
@@ -179,6 +211,8 @@ export function newGame() {
   game.speed = game.vel.length();
   shipG.visible = true;
   state.kick = 0;
+  state.rush = 0;
+  state.shieldFlash = 0;
   sunMesh.visible = true;
   sunMesh.scale.setScalar(1);
   sunGlow.visible = true;
@@ -209,16 +243,23 @@ export function openBriefing() {
   sfx.click();
   setMode('brief');
   $('bGo').disabled = true;
+  $('bGo').textContent = '敵艦情報載入中…';
+  fleetReady.then(prepareMission, () => ($('bGo').textContent = '模型載入失敗，請重新整理頁面'));
+}
+
+let missionId = 0;
+async function prepareMission() {
+  const id = ++missionId;
+  // 玩家中途返回選單或重新打開簡報時，舊的準備工作就不再更新按鈕
+  const outdated = () => mode !== 'brief' || id !== missionId;
   $('bGo').textContent = '戰機準備中…';
-  // 等簡報先畫出來，再開始較重的準備工作
-  requestAnimationFrame(() =>
-    setTimeout(() => {
-      newGame();
-      warmUp();
-      $('bGo').disabled = false;
-      $('bGo').textContent = '確認，開始倒數';
-    }, 60),
-  );
+  await new Promise((resolve) => setTimeout(resolve, 80)); // 等簡報先畫出來
+  if (outdated()) return;
+  newGame();
+  await warmUp();
+  if (outdated()) return;
+  $('bGo').disabled = false;
+  $('bGo').textContent = '確認，開始倒數';
 }
 
 function launch() {

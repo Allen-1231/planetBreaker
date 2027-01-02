@@ -3,7 +3,7 @@ import { settings } from '../core/settings.js';
 
 export const QUALITY_LEVELS = {
   low: { label: '低', pixelRatio: 0.85, bloom: false, samples: 0 },
-  medium: { label: '中', pixelRatio: 1, bloom: true, samples: 0 },
+  medium: { label: '中', pixelRatio: 1, bloom: true, samples: 2 },
   high: { label: '高', pixelRatio: 1.5, bloom: true, samples: 4 },
 };
 const ORDER = ['low', 'medium', 'high'];

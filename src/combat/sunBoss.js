@@ -4,12 +4,13 @@ import { TAU, V3 } from '../core/scene.js';
 import { SUN_R } from '../data/solarSystem.js';
 import { sunPos } from '../world/planets.js';
 import { sunGlow, sunMesh } from '../world/sun.js';
-import { glowTex } from '../core/glow.js';
 import { burst, emit } from '../fx/particles.js';
 import { ENERGY_MAX, HULL_MAX, game, tmpA, tmpB, tmpC } from '../game/session.js';
 import { NB, NBUL, UPV, bPos, bulletAlive, clearBeam, setBeam, spawnBullet } from './bullets.js';
 import { fireball, ring } from '../fx/explosions.js';
-import { pfx, pfxSpikes, pfxZ } from '../fx/breakup.js';
+import { flare } from '../fx/flares.js';
+import { breakSun } from '../fx/planetBreak.js';
+import { lightning } from '../fx/tracers.js';
 import { ENEMY_TYPES } from './enemyTypes.js';
 import { sDir } from './ships.js';
 import { enemies } from './enemies.js';
@@ -25,7 +26,7 @@ export const boss = {
   stage: 0,
   dying: 0,
   hp: 0,
-  max: 50000 * HP_SCALE,
+  max: 40000 * HP_SCALE,
   pos: new V3(),
   ph: 1,
   t: 0,
@@ -51,11 +52,6 @@ export const boss = {
   boss.core = { material: { emissiveIntensity: 1 } };
   boss.g.visible = false;
 })();
-export const flameTex = glowTex([
-  [0, 'rgba(255,250,210,0.95)'],
-  [0.3, 'rgba(255,150,40,0.55)'],
-  [1, 'rgba(255,80,10,0)'],
-]);
 export function sunSurface(dir, out) {
   return out.copy(sunPos).addScaledVector(dir, SUN_R * 1.03);
 }
@@ -232,16 +228,9 @@ export function updateBoss(dt) {
         sunSurface(tmpB, sPt);
         fireball(sPt, 240 + Math.random() * 240, 0.7);
         burst(sPt, 18, 150, 3.2, 1, 0.65, 0.25, 1.0);
-        pfx({
-          lines: true,
-          geoObj: pfxSpikes(10, 30, 360),
-          pos: sPt.clone(),
-          col: 0xffc070,
-          s0: 1,
-          s1: 2.2,
-          dur: 0.5,
-          op: 1,
-        });
+        flare('spark', sPt, [1, 0.75, 0.4], 260, 900, 0.45);
+        tmpB.multiplyScalar(SUN_R * (1.7 + Math.random())).add(sunPos);
+        lightning(sPt, tmpB, 9, [1, 0.7, 0.35], 0.4, 9, 0.12);
         state.events.push({ type: 'bossBoom' });
       }
       boss.ringD = (boss.ringD || 0) - dt;
@@ -268,84 +257,7 @@ export function updateBoss(dt) {
       state.flashVig = 1;
       state.shake = 3.2;
       state.events.push({ type: 'sunNova' });
-      pfx({
-        sprite: 1,
-        pos: sunPos.clone(),
-        col: 0xffffff,
-        s0: SUN_R * 1.2,
-        s1: SUN_R * 16,
-        dur: 1.3,
-        op: 1,
-        k: 1.4,
-      });
-      pfx({
-        sprite: 1,
-        pos: sunPos.clone(),
-        col: 0xffb060,
-        s0: SUN_R * 1.0,
-        s1: SUN_R * 22,
-        dur: 2.0,
-        op: 0.8,
-        k: 1.2,
-      });
-      pfx({
-        geo: 'sph',
-        pos: sunPos.clone(),
-        col: 0xff8a3a,
-        s0: SUN_R * 0.6,
-        s1: SUN_R * 11,
-        dur: 1.5,
-        op: 0.45,
-        k: 1.0,
-      });
-      pfx({
-        geo: 'ico2',
-        wire: true,
-        pos: sunPos.clone(),
-        col: 0xffd890,
-        s0: SUN_R * 0.8,
-        s1: SUN_R * 9,
-        dur: 1.6,
-        op: 0.7,
-        spin: [0.4, 0.7, 0.2],
-      });
-      for (let nq = 0; nq < 4; nq++) {
-        tmpB.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-        pfx({
-          geo: 'ring',
-          pos: sunPos.clone(),
-          q: new THREE.Quaternion().setFromUnitVectors(pfxZ, tmpB),
-          col: nq % 2 ? 0xffd080 : 0xffffff,
-          s0: SUN_R * 0.5,
-          s1: SUN_R * (7 + nq * 2.5),
-          dur: 1.1 + nq * 0.25,
-          op: 0.95,
-        });
-      }
-      pfx({
-        lines: true,
-        geoObj: pfxSpikes(110, SUN_R * 0.9, SUN_R * 3.4),
-        pos: sunPos.clone(),
-        col: 0xfff0c0,
-        s0: 1,
-        s1: 3.6,
-        dur: 1.4,
-        op: 1,
-        k: 1.0,
-      });
-      pfx({
-        lines: true,
-        geoObj: pfxSpikes(80, SUN_R * 0.9, SUN_R * 5.5),
-        pos: sunPos.clone(),
-        col: 0xffa050,
-        s0: 1,
-        s1: 4.6,
-        dur: 1.9,
-        op: 0.9,
-        k: 1.2,
-      });
-      ring(sunPos, 6000, 0xffffff, 1.8);
-      ring(sunPos, 3600, 0xffb060, 1.4);
+      breakSun(sunPos, SUN_R);
       burst(sunPos, 160, 900, 10, 1, 0.8, 0.4, 2.0);
     } else {
       state.shake = Math.max(state.shake, 1.0);

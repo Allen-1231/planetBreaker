@@ -7,12 +7,13 @@ import { texturesReady } from './core/textures.js';
 import { updateOrbits } from './world/orbits.js';
 import { updateParticles } from './fx/particles.js';
 import { updateFx } from './fx/explosions.js';
-import { updatePfx } from './fx/breakup.js';
+import { updatePfx } from './fx/pfx.js';
+import { updatePlanetBreak } from './fx/planetBreak.js';
 import { updateDebris } from './fx/debris.js';
-import { enemies } from './combat/enemies.js';
+import { attachShipModels, enemies } from './combat/enemies.js';
 import { planetAttack } from './combat/planetAttacks.js';
 import { boss } from './combat/sunBoss.js';
-import { SPEED_BOOST, game, mode } from './game/session.js';
+import { FLIGHT, game, mode } from './game/session.js';
 import { updateCountdown } from './game/countdown.js';
 import { handleEvents } from './game/events.js';
 import { endGame, newGame, setMode } from './game/flow.js';
@@ -27,6 +28,8 @@ import { setMusicScene } from './audio/music.js';
 import { mk, mkCv, updateHud } from './ui/hud.js';
 import { drawMini } from './ui/minimap.js';
 import { capEl } from './ui/news.js';
+import { fleetReady } from './world/shipModels.js';
+import { playerShipReady } from './world/playerShip.js';
 import { initOverlays } from './ui/overlays.js';
 import { initSettingsPanels } from './ui/settingsPanel.js';
 
@@ -40,6 +43,8 @@ const NO_INPUT = {
   strafe: 0,
   lift: 0,
   boost: false,
+  dash: false,
+  scoped: false,
   fire: false,
   bomb: false,
 };
@@ -97,6 +102,7 @@ function frame(now) {
     updateParticles(dt);
     updateFx(dt);
     updatePfx(dt);
+    updatePlanetBreak(dt);
     if (mode === 'over' || mode === 'pick') updateDebris(dt);
   }
   if (state.capTimer > 0) {
@@ -104,12 +110,13 @@ function frame(now) {
     if (state.capTimer <= 0) capEl.classList.remove('on');
   }
 
-  updateEngine(mode === 'play' && !game.result, Math.min(1, game.speed / SPEED_BOOST), game.boosting);
+  updateEngine(mode === 'play' && !game.result, Math.min(1, game.relSpeed / FLIGHT.boost), game.boosting);
   setMusicScene(musicScene(), mode === 'pause');
 
   updateCamera(dt);
   syncScene(mode === 'pause' ? 0 : dt);
-  renderScene(mode === 'play' ? Math.min(1, state.redVig) : 0);
+  const playing = mode === 'play';
+  renderScene(playing ? Math.min(1, state.redVig) : 0, playing ? state.rush : 0, mode === 'pause' ? 0 : dt);
 
   if (IN_COCKPIT.includes(mode)) updateHud(dt);
   else if (state.mkDirty) {
@@ -130,7 +137,8 @@ async function main() {
     await import('./dev/testHooks.js');
     window.__game.frame = frame; // 效能測試用：手動推進一幀
   }
-  await texturesReady;
+  await Promise.all([texturesReady, playerShipReady]);
+  fleetReady.then(attachShipModels, () => {}); // 敵艦模型較大，玩家看選單時在背景載入
   msgEl.classList.add('done');
   requestAnimationFrame(frame);
 }

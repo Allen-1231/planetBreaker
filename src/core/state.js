@@ -11,6 +11,8 @@ export const state = {
   hitStop: 0, // 擊殺瞬間的短暫停頓（秒）
   acid: 0, // 酸霧造成的綠色暈影
   kick: 0,
+  rush: 0, // 加速的臨場感 0～1，由鏡頭計算
+  shieldFlash: 0, // 護盾閃現的亮度
   events: [],
   dActive: 0,
   accDx: 0,

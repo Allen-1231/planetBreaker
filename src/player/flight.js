@@ -1,42 +1,107 @@
-/* 玩家戰機的轉向、推進、引力與能量。 */
+/* 玩家戰機的飛行：轉向、推進、側閃、引力與能量。
+
+   飛行輔助的想法：不直接推加速度，而是替「前後、左右、上下」三個方向
+   各算出想要的速度，再以不同快慢追上去。
+   - 有按鍵的方向追得快，所以反應俐落。
+   - 放開後追得慢，戰機會帶著慣性漂一段才停。
+   - 機鼻轉向時，原本的前進速度會變成側向速度，慢慢消退，形成甩尾。
+   靠近行星時，以上速度都以行星為基準，玩家不必自己追著它跑。 */
 import { UPV } from '../combat/bullets.js';
 import { damage, nearestPlanet } from '../combat/damage.js';
+import { clearEnemyBullets } from '../combat/powers.js';
+import { V3 } from '../core/scene.js';
 import { state } from '../core/state.js';
+import { POWER } from '../data/upgrades.js';
 import { BELT_R, ORDER, PLANETS, SUN_R } from '../data/solarSystem.js';
 import { burst, emit } from '../fx/particles.js';
+import { flare } from '../fx/flares.js';
 import {
-  ACC_BOOST,
-  ACC_BRAKE,
-  ACC_MAIN,
-  ACC_SIDE,
   ENERGY_MAX,
+  FLIGHT,
   PITCH_RATE,
   SPEED_BASE,
-  VMAX,
-  VMAX_BOOST,
   YAW_RATE,
   forwardOf,
   fwd,
   game,
   refVel,
   tmpA,
-  tmpAcc,
   tmpG,
-  tmpRel,
 } from '../game/session.js';
 import { bodies } from '../world/planets.js';
 import { gravityAt, tmpRt, tmpUp } from '../world/orbits.js';
+
+const relative = new V3();
+const DASH_SECONDS = 0.28;
 
 export function steer(dt, input) {
   const smoothing = 1 - Math.exp(-dt * 14);
   game.yawV += (-input.yaw * YAW_RATE - game.yawV) * smoothing;
   game.pitchV += (input.pitch * PITCH_RATE - game.pitchV) * smoothing;
-  game.yaw += game.yawV * dt + (input.dyaw || 0);
+  const turn = game.yawV * dt + (input.dyaw || 0);
+  game.yaw += turn;
   const pitch = game.pitch + game.pitchV * dt + (input.dpitch || 0);
   game.pitch = Math.max(-1.45, Math.min(1.45, pitch));
+
+  // 側傾：轉彎與平移都會讓機身往同側倒，側閃時更明顯
+  const yawRate = dt > 0 ? Math.max(-2.2, Math.min(2.2, turn / dt)) : 0;
+  const lean = yawRate * 0.085 - input.strafe * 0.085 - (game.dashT > 0 ? game.dashX * 0.34 : 0);
+  game.bank += (lean - game.bank) * (1 - Math.exp(-dt * (game.dashT > 0 ? 16 : 5)));
+}
+
+/* 某個方向的速度往目標值靠近；rate 越大反應越快。 */
+const approach = (value, goal, rate, dt) => goal + (value - goal) * Math.exp(-rate * dt);
+
+/* 側閃：按住平移方向時按下加速鍵。短暫無敵，可穿過衝擊波與彈幕。 */
+function tryDash(input) {
+  const pressed = input.dash && !game.dashHeld;
+  game.dashHeld = input.dash;
+  const x = input.dashX || input.strafe;
+  const y = input.dashY || input.lift;
+  const cost = FLIGHT.dashCost * (1 - POWER.driveSaving * game.up.drive);
+  if (!pressed || (!x && !y) || game.dashWait > 0 || game.energy < cost || game.result) return;
+  game.energy -= cost;
+  game.dashT = DASH_SECONDS;
+  game.dashWait = FLIGHT.dashWait;
+  const length = Math.hypot(x, y);
+  game.dashX = x / length;
+  game.dashY = y / length;
+  if (game.up.drive) clearEnemyBullets(POWER.driveClearRadius * game.up.drive);
+  flare('ring', game.pos, [0.35, 0.75, 1], 6, 90, 0.35);
+  state.events.push({ type: 'dash' });
+}
+
+function updateVelocity(dt, input, enginePower) {
+  relative.copy(game.vel).sub(refVel);
+  let forward = relative.dot(fwd);
+  let sideways = relative.dot(tmpRt);
+  let vertical = relative.dot(tmpUp);
+
+  if (game.boosting) forward = approach(forward, FLIGHT.boost * enginePower, 2.6, dt);
+  else if (input.thrust > 0) forward = approach(forward, FLIGHT.cruise * enginePower, 2.4, dt);
+  else if (input.thrust < 0) forward = approach(forward, -FLIGHT.reverse * enginePower, 3.2, dt);
+  else forward = approach(forward, 0, FLIGHT.coast, dt);
+
+  if (game.dashT > 0) {
+    sideways = game.dashX * FLIGHT.dash;
+    vertical = game.dashY * FLIGHT.dash;
+  } else {
+    const limit = FLIGHT.strafe * enginePower;
+    sideways = approach(sideways, input.strafe * limit, input.strafe ? 4.2 : FLIGHT.settle, dt);
+    vertical = approach(vertical, input.lift * limit, input.lift ? 4.2 : FLIGHT.settle, dt);
+  }
+  relative
+    .copy(fwd)
+    .multiplyScalar(forward)
+    .addScaledVector(tmpRt, sideways)
+    .addScaledVector(tmpUp, vertical);
+  game.vel.copy(refVel).add(relative);
 }
 
 export function updateFlight(dt, input) {
+  game.dashWait = Math.max(0, game.dashWait - dt);
+  game.dashT = Math.max(0, game.dashT - dt);
+  tryDash(input);
   steer(dt, input);
   const nearest = nearestPlanet();
   game.altInfo = nearest;
@@ -47,8 +112,10 @@ export function updateFlight(dt, input) {
   // 被冰凍時推進力下降
   game.chillT = Math.max(0, (game.chillT || 0) - dt);
   const enginePower = game.chillT > 0 ? 0.45 : 1;
-  game.boosting = input.boost && game.energy > 1.5;
+  const wasBoosting = game.boosting;
+  game.boosting = input.boost && game.energy > (wasBoosting ? 0.5 : 8);
   game.braking = input.thrust < 0 && !game.boosting;
+  if (game.boosting && !wasBoosting) state.events.push({ type: 'boostStart' });
 
   forwardOf(game.yaw, game.pitch, fwd);
   tmpRt.crossVectors(fwd, UPV);
@@ -56,38 +123,32 @@ export function updateFlight(dt, input) {
   tmpRt.normalize();
   tmpUp.crossVectors(tmpRt, fwd).normalize();
 
-  tmpAcc.set(0, 0, 0);
-  if (game.boosting) tmpAcc.addScaledVector(fwd, ACC_BOOST);
-  else if (input.thrust > 0) tmpAcc.addScaledVector(fwd, ACC_MAIN);
-  if (input.strafe) tmpAcc.addScaledVector(tmpRt, input.strafe * ACC_SIDE);
-  if (input.lift) tmpAcc.addScaledVector(tmpUp, input.lift * ACC_SIDE);
-  tmpAcc.multiplyScalar(enginePower);
-
-  // 靠近行星時，煞車與速度顯示都以該行星為參考，玩家才能跟著它一起移動
   refVel.set(0, 0, 0);
   if (nearest.id !== 'sun' && nearest.rel < 8) refVel.copy(bodies[nearest.id].vel);
-  if (game.braking) {
-    tmpRel.copy(game.vel).sub(refVel);
-    const speed = tmpRel.length();
-    if (speed > 0.01)
-      game.vel.addScaledVector(tmpRel, -Math.min(speed, ACC_BRAKE * enginePower * dt) / speed);
-  }
+  updateVelocity(dt, input, enginePower);
 
   gravityAt(game.pos, tmpG);
   game.gmag = tmpG.length();
-  game.vel.addScaledVector(tmpAcc.add(tmpG), dt);
-  const speed = game.vel.length();
-  const limit = game.boosting ? VMAX_BOOST : VMAX;
-  if (speed > limit) game.vel.multiplyScalar(Math.max(limit / speed, 1 - 2.5 * dt));
+  game.vel.addScaledVector(tmpG, dt);
   game.pos.addScaledVector(game.vel, dt);
   game.speed = game.vel.length();
   game.relV.copy(game.vel).sub(refVel);
   game.relSpeed = game.relV.length();
 
-  const drive = game.up.drive;
-  if (game.boosting) game.energy = Math.max(0, game.energy - 26 * (1 - 0.3 * drive) * dt);
-  else game.energy = Math.min(ENERGY_MAX, game.energy + (5 + 14 * game.prox) * (1 + 0.4 * drive) * dt);
+  updateEnergy(dt);
   game.proxScore += 40 * game.prox * game.prox * (game.speed / SPEED_BASE) * dt;
+}
+
+/* 停止加速一小段時間後能量才開始回復，靠近行星回得更快。 */
+function updateEnergy(dt) {
+  const drive = game.up.drive;
+  if (game.boosting) {
+    game.energy = Math.max(0, game.energy - 24 * (1 - POWER.driveSaving * drive) * dt);
+    game.restT = 0;
+    return;
+  }
+  game.restT += dt;
+  if (game.restT > 0.5) game.energy = Math.min(ENERGY_MAX, game.energy + (13 + 13 * game.prox) * dt);
 }
 
 /* 撞上行星表面、大氣摩擦、靠近太陽，以及首次接近時的天體介紹。 */

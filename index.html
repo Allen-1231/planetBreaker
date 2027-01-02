@@ -21,7 +21,7 @@
 <path d="M0 84 Q8 90.5 24 92 L76 92 Q92 90.5 100 84" fill="none" stroke="rgba(127,227,255,0.4)" stroke-width="1.2"/>
 <path d="M0 0 L4.6 0 Q1.4 30 0 68Z" fill="#04060b"/><path d="M100 0 L95.4 0 Q98.6 30 100 68Z" fill="#04060b"/>
 <path d="M0 0 L100 0 L100 2.6 Q50 5.4 0 2.6Z" fill="#04060b"/>
-</svg><canvas id="mk"></canvas><div id="cross"><i></i></div><div id="aim"></div>
+</svg><canvas id="mk"></canvas><div id="aim"></div>
 
 <div class="hud" aria-label="飛行狀態">
   <div class="hud-l">
@@ -48,6 +48,7 @@
       <div class="bar-h"><span id="tgtName">—</span><output id="tgtOut"></output></div>
       <div class="bar-t"><div id="tgtFill"></div></div>
     </div>
+    <div id="chips"><span class="chip" id="chipShield" hidden></span><span class="chip" id="chipSwarm" hidden></span></div>
     <div class="pips" id="pips" role="img" aria-label="行星狀態"></div>
     <div id="timer">00:00</div>
   </div>
@@ -70,9 +71,10 @@
 <button id="bFire" class="tbtn" type="button" aria-label="射擊">射擊</button>
 <button id="bBomb" class="tbtn" type="button" aria-label="炸彈">炸彈 3</button>
 <button id="bBoost" class="tbtn" type="button" aria-label="加速">加速</button>
+<button id="bDash" class="tbtn" type="button" aria-label="側閃">側閃</button>
 <button id="bThrust" class="tbtn" type="button" aria-label="推進">推進</button>
 <button id="bBrake" class="tbtn" type="button" aria-label="煞車">煞車</button>
-<div id="keys">滑鼠 瞄準　左鍵 射擊　右鍵 開鏡　E 炸彈　W 推進／S 煞車　A／D 左右平移　空白 上升　C 下降　Shift 加速　F 全螢幕　Esc 暫停</div>
+<div id="keys">左鍵 機炮　右鍵按住再按左鍵 磁軌砲　E 炸彈　W 推進　S 煞車／後退　A／D 平移　空白／C 升降　Shift 加速　方向＋Shift 側閃　F 全螢幕　Esc 暫停</div>
 
 <div class="overlay" id="ovMenu">
   <div class="card">
@@ -105,6 +107,7 @@
       <section>
         <h3>行星會攻擊你</h3>
         <p>行星發光代表正在蓄力，畫面上方會顯示招式與閃避方法。</p>
+        <p class="fail">血量低於一半會使出終極技。衝擊波要用側閃穿過。</p>
         <p class="win">完全躲過可修復船體；攻擊後有 3 秒破綻，傷害加倍。</p>
       </section>
       <section>
@@ -114,20 +117,22 @@
       </section>
     </div>
     <div class="controls k">
-      <div><kbd>滑鼠</kbd>瞄準</div>
-      <div><kbd>左鍵</kbd>射擊</div>
-      <div><kbd>右鍵</kbd>狙擊鏡</div>
-      <div><kbd>E</kbd>炸彈</div>
-      <div><kbd>W</kbd><kbd>S</kbd>推進／煞車</div>
+      <div><kbd>左鍵</kbd>機炮，按住連射</div>
+      <div><kbd>右鍵</kbd>開鏡，再按左鍵發射磁軌砲</div>
+      <div><kbd>W</kbd><kbd>S</kbd>推進／煞車後退</div>
       <div><kbd>A</kbd><kbd>D</kbd>左右平移</div>
       <div><kbd>空白</kbd><kbd>C</kbd>上升／下降</div>
-      <div><kbd>Shift</kbd>加速閃避</div>
+      <div><kbd>Shift</kbd>加速</div>
+      <div><kbd>方向</kbd><kbd>Shift</kbd>側閃，短暫無敵</div>
+      <div><kbd>E</kbd>炸彈</div>
     </div>
     <div class="controls t">
       <div><kbd>左半邊拖曳</kbd>瞄準</div>
       <div><kbd>射擊</kbd>按住連射</div>
-      <div><kbd>推進</kbd><kbd>煞車</kbd>前進／減速</div>
-      <div><kbd>加速</kbd>快速閃避</div>
+      <div><kbd>狙擊</kbd>開鏡改用磁軌砲</div>
+      <div><kbd>推進</kbd><kbd>煞車</kbd>前進／後退</div>
+      <div><kbd>加速</kbd>快速前進</div>
+      <div><kbd>側閃</kbd>往搖桿方向閃避，短暫無敵</div>
     </div>
     <p class="tip">建議先打水星與火星。每擊碎一顆行星可以選一項強化，並修復 25% 船體。</p>
     <div class="actions">
@@ -155,8 +160,9 @@
     <div class="eyebrow">Upgrade · 戰利品</div>
     <h2>選一項強化</h2>
     <div id="cards"></div>
+    <div id="owned" hidden></div>
     <div class="actions" style="justify-content:center;margin-top:18px"><button id="bPickOk" class="primary" type="button" disabled>請先選一項</button></div>
-    <p class="credit" style="max-width:none;text-align:center">點選卡片（或按 1／2／3），再按下方「確定」（或 Enter）。</p>
+    <p class="credit" style="max-width:none;text-align:center">點選卡片（或按 1、2、3），再按下方「確定」（或 Enter）。</p>
   </div>
 </div>
 

@@ -1,37 +1,57 @@
-/* 玩家武器：機炮、熱度與炸彈。
+/* 玩家武器：機炮、開鏡磁軌砲、熱度與炸彈。
 
    熱度的取捨：
    - 持續開火不會散熱，停火 COOL_DELAY 秒後才開始冷卻。
-   - 熱度超過 HOT_ZONE 進入「熾熱」，傷害提高。
+   - 熱度進入熾熱區後，傷害提高。
    - 升到 100% 會鎖住，直到降回 UNLOCK_AT 才能再開火。
-   所以最佳打法是把熱度維持在熾熱區，並在鎖住前停手。 */
+   所以最佳打法是把熱度維持在熾熱區，並在鎖住前停手。
+
+   機炮與磁軌砲共用熱度：機炮適合近距離連射，磁軌砲單發重、飛行快，適合開鏡打遠處或破綻。 */
+import { hullDistance } from './shipBody.js';
 import { state } from '../core/state.js';
+import { V3 } from '../core/scene.js';
+import { POWER } from '../data/upgrades.js';
 import { ORDER, SUN_R } from '../data/solarSystem.js';
 import { bodies } from '../world/planets.js';
 import { belt, rings } from '../world/asteroids.js';
-import { burst, emit } from '../fx/particles.js';
-import { ring } from '../fx/explosions.js';
-import { PHIT, fwd, game, tmpA, tmpB, tmpC } from '../game/session.js';
-import { clampN, shipE, tmpD, tmpE } from '../game/score.js';
+import { emit } from '../fx/particles.js';
+import { flare } from '../fx/flares.js';
+import { STYLE, streak } from '../fx/tracers.js';
+import { PHIT, fwd, game } from '../game/session.js';
+import { clampN, shipE } from '../game/score.js';
 import { touchMode } from '../input/input.js';
-import { NB, NBUL, UPV, bPos, bulletAlive, spawnBullet } from './bullets.js';
+import { UPV, spawnBullet } from './bullets.js';
 import { boom, fieldHit } from './damage.js';
 import { enemies, hurtEnemy } from './enemies.js';
+import { clearEnemyBullets, comboPower, countSwarmShot } from './powers.js';
 import { boss } from './sunBoss.js';
 import { findTarget } from './targeting.js';
 
-export const HOT_ZONE = 0.6;
-export const HOT_DAMAGE = 1.6;
+const HOT_ZONE = 0.6;
+const HOT_DAMAGE = 1.6;
 const COOL_DELAY = 0.25;
 const COOL_RATE = 0.45;
 const UNLOCK_AT = 0.15;
-const HEAT_PER_SHOT = 0.02;
-const BULLET_DAMAGE = 11;
-const BULLET_SPEED = 3000;
-const CONVERGE_AT = 1100; // 兩側砲口在準星前方這個距離交會
+
+const GUN = { damage: 11, speed: 4200, interval: 0.1, heat: 0.02, life: 3.2 };
+const RAIL = { damage: 96, speed: 13000, interval: 0.8, heat: 0.14, life: 1, pierce: 4 };
+const CONVERGE_AT = 1100; // 沒有鎖定目標時，兩側砲口在準星前方這個距離交會
+
+/* 砲口相對於座艙的位置；render/cockpit.js 的機炮模型也對齊這一點。 */
+export const MUZZLE = new V3(3.1, -1.05, -7.4);
+
+export const hotZone = () => HOT_ZONE - POWER.coreZone * game.up.core;
+export const hotDamage = () => HOT_DAMAGE + POWER.coreDamage * game.up.core;
+const isHot = () => game.heat >= hotZone();
+
+const target = new V3();
+const barrel = new V3();
+const direction = new V3();
+const side = new V3();
+const velocity = new V3();
 
 function coolDown(dt) {
-  game.sinceShot = (game.sinceShot || 0) + dt;
+  game.sinceShot += dt;
   const bonus = 1 + 0.3 * game.up.cool;
   if (game.overheat) {
     game.heat = Math.max(0, game.heat - 0.42 * bonus * dt);
@@ -44,106 +64,126 @@ function coolDown(dt) {
   }
 }
 
-function bulletColor(hot) {
-  if (hot) return [1.0, 0.5, 0.12];
-  if (game.up.homing) return [0.75, 0.55, 1.0];
-  if (game.up.pierce) return [0.5, 1.0, 0.7];
-  return [0.3, 0.85, 1.0];
+function addHeat(amount) {
+  game.sinceShot = 0;
+  game.heat += amount * (1 - 0.2 * game.up.cool);
+  if (game.heat < 1) return;
+  game.heat = 1;
+  game.overheat = true;
+  state.events.push({ type: 'overheat' });
+  if (game.up.core) overheatBlast();
 }
 
-function fire() {
-  const up = game.up;
-  const hot = game.heat >= HOT_ZONE;
-  game.cdFire = (0.135 - 0.04 * game.spool) * (1 - 0.22 * up.rapid);
-  game.sinceShot = 0;
-  game.shots++;
-  game.heat +=
-    HEAT_PER_SHOT * (1 - 0.2 * up.cool) * (1 - 0.12 * up.rapid) * (1 + 0.3 * up.twin + 0.12 * up.spread);
-  state.shake = Math.max(state.shake, (0.07 + 0.09 * game.spool) * (hot ? 1.5 : 1));
-  state.kick += 0.0042 + 0.003 * game.spool;
+/* 有鎖定目標時瞄準它的預測位置，否則瞄準準星前方。 */
+function aimPoint(bulletSpeed) {
+  if (!game.lock) return target.copy(game.pos).addScaledVector(fwd, CONVERGE_AT);
+  const travel = game.pos.distanceTo(game.lock.p) / bulletSpeed;
+  return target.copy(game.lock.p).addScaledVector(game.lock.v, travel);
+}
 
-  // 有鎖定目標時瞄準它的預測位置，否則瞄準準星前方
-  const target = tmpD.copy(game.pos).addScaledVector(fwd, CONVERGE_AT);
-  if (game.lock) {
-    const travel = game.pos.distanceTo(game.lock.p) / BULLET_SPEED;
-    target.copy(game.lock.p).addScaledVector(game.lock.v, travel * 0.8);
-  }
-  const damage = BULLET_DAMAGE * (1 + 0.1 * up.rapid) * (hot ? HOT_DAMAGE : 1);
-  const color = bulletColor(hot);
+function muzzleOf(sideSign) {
+  return barrel
+    .set(MUZZLE.x * sideSign, MUZZLE.y, MUZZLE.z)
+    .applyEuler(shipE)
+    .add(game.pos);
+}
+
+function gunColor(hot) {
+  if (hot) return [1.0, 0.5, 0.14];
+  return game.up.pierce ? [0.4, 1.0, 0.75] : [0.3, 0.8, 1.0];
+}
+
+function fireGun() {
+  const up = game.up;
+  const hot = isHot();
+  game.cdFire = GUN.interval * (1 - POWER.rapidRate * up.rapid);
+  game.shots++;
+  aimPoint(GUN.speed);
+  const damage = GUN.damage * (hot ? hotDamage() : 1) * (up.twin ? POWER.twinDamage : 1) * comboPower();
   const sides = up.twin ? [-1, 1] : [(game.side = -game.side)];
-  const boltsPerSide = 1 + 2 * up.spread;
   for (const sideSign of sides) {
-    const barrel = tmpA
-      .set(sideSign * 1.9, -1.0, -2.4)
-      .applyEuler(shipE)
-      .add(game.pos);
-    tmpC.copy(target).sub(barrel).normalize();
-    tmpE.crossVectors(tmpC, UPV).normalize();
-    for (let i = 0; i < boltsPerSide; i++) {
-      const angle = (i - (boltsPerSide - 1) / 2) * 0.05;
-      tmpB.copy(tmpC).addScaledVector(tmpE, angle).normalize().multiplyScalar(BULLET_SPEED);
-      tmpB.x += (Math.random() - 0.5) * 4;
-      tmpB.y += (Math.random() - 0.5) * 4;
-      tmpB.z += (Math.random() - 0.5) * 4;
-      spawnBullet(true, barrel, tmpB, 4.6, {
-        pierce: up.pierce ? 2 : 0,
-        home: up.homing,
-        col: color,
-        dmg: damage,
+    muzzleOf(sideSign);
+    direction.copy(target).sub(barrel).normalize();
+    side.crossVectors(direction, UPV).normalize();
+    for (let i = -up.spread; i <= up.spread; i++) {
+      velocity
+        .copy(direction)
+        .addScaledVector(side, i * POWER.spreadAngle)
+        .normalize()
+        .multiplyScalar(GUN.speed);
+      spawnBullet(true, barrel, velocity, GUN.life, {
+        pierce: 2 * up.pierce,
+        dmg: damage * (i ? POWER.spreadDamage : 1),
+        col: gunColor(hot),
+        w: (hot ? 1.7 : 1.35) * (i ? 0.65 : 1),
+        len: 360,
       });
     }
-    // 砲口火光與拋殼
-    emit(
-      barrel.x + fwd.x * 1.5,
-      barrel.y + fwd.y * 1.5,
-      barrel.z + fwd.z * 1.5,
-      game.vel.x,
-      game.vel.y,
-      game.vel.z,
-      0.05,
-      hot ? 4.6 : 3.6,
-      ...color,
-    );
+    game.recoil[sideSign < 0 ? 0 : 1] = 1;
+    ejectSpark(sideSign);
+  }
+  state.kick += hot ? 0.0034 : 0.0022;
+  state.shake = Math.max(state.shake, hot ? 0.13 : 0.08);
+  state.events.push({ type: 'shot', hot });
+  countSwarmShot();
+  addHeat(GUN.heat * (1 - 0.1 * up.rapid) * (1 + 0.25 * up.twin + 0.1 * up.spread));
+}
+
+/* 砲口側面噴出的火星，跟著戰機一起移動。 */
+function ejectSpark(sideSign) {
+  for (let i = 0; i < 2; i++) {
+    const { vel } = game;
     emit(
       barrel.x,
       barrel.y,
       barrel.z,
-      game.vel.x + (Math.random() - 0.5) * 30 + sideSign * 22,
-      game.vel.y + 14 + Math.random() * 10,
-      game.vel.z + (Math.random() - 0.5) * 30,
-      0.35,
-      0.5,
+      vel.x + side.x * sideSign * (25 + Math.random() * 30) + (Math.random() - 0.5) * 24,
+      vel.y + 10 + Math.random() * 18,
+      vel.z + side.z * sideSign * (25 + Math.random() * 30) + (Math.random() - 0.5) * 24,
+      0.22,
+      0.16,
       1,
-      0.8,
-      0.4,
+      0.75,
+      0.35,
     );
-  }
-  state.events.push({ type: 'shot', hot });
-
-  if (game.heat >= 1) {
-    game.heat = 1;
-    game.overheat = true;
-    state.events.push({ type: 'overheat' });
-    if (up.vent) ventShockwave(up.vent);
   }
 }
 
-/* 強化「過熱衝擊波」：過熱瞬間震開附近敵人並清除敵彈。 */
-function ventShockwave(level) {
-  const radius = 300 + 120 * level;
-  ring(game.pos, radius * 2, 0xffa040, 0.6);
-  burst(game.pos, 50, radius, 2.4, 1, 0.6, 0.2, 0.7);
-  for (const enemy of enemies) {
-    if (enemy.alive && enemy.pos.distanceTo(game.pos) < radius + enemy.r) hurtEnemy(enemy, 90 * level);
-  }
-  for (let i = NB; i < NBUL; i++) {
-    if (
-      bulletAlive[i] &&
-      Math.hypot(bPos[i * 3] - game.pos.x, bPos[i * 3 + 1] - game.pos.y, bPos[i * 3 + 2] - game.pos.z) <
-        radius
-    )
-      bulletAlive[i] = 0;
-  }
+/* 開鏡時改用磁軌砲：單發重擊，彈道瞬間貫穿整條直線。 */
+function fireRail() {
+  const level = game.up.rail;
+  const hot = isHot();
+  game.cdFire = RAIL.interval * (1 - POWER.railReload * level);
+  game.shots++;
+  aimPoint(RAIL.speed);
+  barrel.copy(game.pos).addScaledVector(fwd, 6);
+  barrel.y -= 1.2;
+  direction.copy(target).sub(barrel).normalize();
+  velocity.copy(direction).multiplyScalar(RAIL.speed);
+  spawnBullet(true, barrel, velocity, RAIL.life, {
+    pierce: RAIL.pierce,
+    dmg: RAIL.damage * (1 + POWER.railDamage * level) * (hot ? hotDamage() : 1) * comboPower(),
+    col: hot ? [1, 0.55, 0.2] : [0.55, 0.75, 1],
+    w: 2.2,
+    len: 420,
+    kind: 3,
+  });
+  const end = velocity.copy(barrel).addScaledVector(direction, 5000);
+  streak(barrel, end, 1.1, hot ? [0.9, 0.42, 0.14] : [0.3, 0.5, 1], 0.45, STYLE.beam);
+  state.kick += 0.03;
+  state.shake = Math.max(state.shake, 1.1);
+  state.events.push({ type: 'railShot' });
+  addHeat(RAIL.heat);
+}
+
+/* 強化「過載核心」：過熱瞬間震開附近敵人並清除敵彈。 */
+function overheatBlast() {
+  const radius = POWER.coreRadius;
+  flare('ring', game.pos, [1, 0.6, 0.25], 30, radius * 2.2, 0.6);
+  flare('glow', game.pos, [1, 0.55, 0.2], 60, radius, 0.35);
+  for (const enemy of enemies)
+    if (enemy.alive && hullDistance(enemy, game.pos) < radius) hurtEnemy(enemy, 110 * game.up.core);
+  clearEnemyBullets(radius);
   state.shake = Math.max(state.shake, 0.9);
   state.events.push({ type: 'boom' });
 }
@@ -155,7 +195,7 @@ function launchBomb() {
   bomb.alive = true;
   bomb.life = 3.2;
   bomb.pos.copy(game.pos).addScaledVector(fwd, 8);
-  bomb.vel.copy(fwd).multiplyScalar(480 + game.speed * 0.7);
+  bomb.vel.copy(fwd).multiplyScalar(620 + game.speed * 0.7);
   bomb.mesh.visible = true;
   state.kick += 0.02;
   state.events.push({ type: 'bombLaunch' });
@@ -166,7 +206,7 @@ function bombTouches(pos) {
     ORDER.some((id) => bodies[id].state === 'alive' && pos.distanceTo(bodies[id].pos) < bodies[id].R * PHIT)
   )
     return true;
-  if (enemies.some((enemy) => enemy.alive && enemy.pos.distanceTo(pos) < enemy.r + 2)) return true;
+  if (enemies.some((enemy) => enemy.alive && hullDistance(enemy, pos) < 2)) return true;
   if (boss.alive && boss.pos.distanceTo(pos) < SUN_R) return true;
   return fieldHit(belt, pos, 3) > 0 || fieldHit(rings, pos, 3) > 0;
 }
@@ -195,18 +235,19 @@ export function updateWeapons(dt, input) {
   coolDown(dt);
   const active = !game.result;
   const firing = active && input.fire && !game.overheat;
-  game.lock = active ? findTarget(0.075 + 0.04 * game.up.homing + (touchMode ? 0.05 : 0), 2600) : null;
+  game.lock = active ? findTarget(0.075 + (touchMode ? 0.05 : 0), input.scoped ? 5200 : 2600) : null;
   shipE.set(game.pitch, game.yaw, 0, 'YXZ');
-  game.spool = clampN((game.spool || 0) + (firing ? dt / 0.8 : -dt * 2.2), 0, 1);
 
   // 保留不足一發的餘數，射速才不會隨畫面更新率改變
   game.cdFire = firing ? game.cdFire - dt : Math.max(0, game.cdFire - dt);
   let shots = 0;
   while (firing && game.cdFire <= 0 && !game.overheat && shots++ < 4) {
     const overshoot = game.cdFire;
-    fire();
+    if (input.scoped) fireRail();
+    else fireGun();
     game.cdFire += overshoot;
   }
+  game.railReady = input.scoped ? 1 - clampN(game.cdFire / RAIL.interval, 0, 1) : 1;
 
   game.cdBomb -= dt;
   if (active && input.bomb && game.cdBomb <= 0 && game.bombs > 0) launchBomb();

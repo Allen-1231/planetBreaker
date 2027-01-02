@@ -27,10 +27,25 @@ export function handleEvents() {
   state.events = [];
   ev.forEach(function (e) {
     if (e.type === 'shot') sfx.shot(e.hot);
+    else if (e.type === 'railShot') sfx.railShot();
+    else if (e.type === 'swarm') sfx.swarm();
+    else if (e.type === 'dash') sfx.dash();
+    else if (e.type === 'boostStart') sfx.boostStart();
+    else if (e.type === 'dashThrough') {
+      sfx.dashThrough();
+      news('穿過衝擊波！', 'good', true);
+    } else if (e.type === 'shieldHit') {
+      sfx.shieldHit();
+      state.shieldFlash = 1;
+      news('護盾擋下了攻擊', 'good', true);
+    } else if (e.type === 'shieldReady') {
+      sfx.shieldReady();
+      state.shieldFlash = 0.4;
+    } else if (e.type === 'meteorDown') sfx.kill(...placeSound(e.p));
     else if (e.type === 'phit') sfx.hitPlanet(e.weak);
     else if (e.type === 'tick') sfx.hitEnemy();
     else if (e.type === 'gunReady') sfx.gunReady();
-    else if (e.type === 'planetCharge') sfx.planetCharge(e.seconds);
+    else if (e.type === 'planetCharge') sfx.planetCharge(e.seconds, e.ultimate);
     else if (e.type === 'planetFire') sfx.planetFire(e.kind);
     else if (e.type === 'planetExposed') sfx.exposed();
     else if (e.type === 'strikeMark') sfx.strikeMark();
@@ -98,7 +113,7 @@ export function handleEvents() {
     else if (e.type === 'boom') sfx.explosion(...placeSound(e.p));
     else if (e.type === 'drone') sfx.kill(...placeSound(e.p));
     else if (e.type === 'dying') {
-      sfx.warn();
+      sfx.collapse();
       news(PLANETS[e.id].name + ' 即將崩解！', 'good', true);
     } else if (e.type === 'pdie') {
       sfx.planetDestroyed();

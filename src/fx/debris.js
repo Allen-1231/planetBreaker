@@ -65,7 +65,7 @@ export function spawnDebris(B, n) {
     dAng[i * 3] = Math.random() * 6;
     dAng[i * 3 + 1] = Math.random() * 6;
     dAng[i * 3 + 2] = Math.random() * 6;
-    const br = 0.35 + Math.random() * 0.9;
+    const br = 0.12 + Math.random() * 0.4; // 壓暗成焦岩，主角是 planetBreak.js 的大塊地殼
     c.copy(base).multiplyScalar(br);
     debMesh.setColorAt(i, c);
   }
