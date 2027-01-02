@@ -3,22 +3,14 @@ import { state } from '../core/state.js';
 import { TAU, V3, scene } from '../core/scene.js';
 import { ORDER } from '../data/solarSystem.js';
 import { bodies } from '../world/planets.js';
-import { glowSprite } from '../core/glow.js';
+import { createShipModel } from '../world/shipModels.js';
 import { burst } from '../fx/particles.js';
 import { ENERGY_MAX, HULL_MAX, game, tmpA, tmpB, tmpC } from '../game/session.js';
 import { UPV, spawnBullet } from './bullets.js';
 import { fireball, ring } from '../fx/explosions.js';
-import {
-  ENEMY_TYPES,
-  eEngTex,
-  eGlowTex,
-  eMatDark,
-  eMatHull,
-  eMatLight,
-  eMatRed,
-  eMatWhite,
-} from './enemyTypes.js';
-import { SHIPS, buildShipModel, updateShip } from './ships.js';
+import { ENEMY_TYPES } from './enemyTypes.js';
+import { SHIPS, updateShip } from './ships.js';
+import { muzzlePosition, turnFighter } from './shipBody.js';
 import { award, bump, tmpE } from '../game/score.js';
 import { boss, guardDown } from './sunBoss.js';
 import { buildGuard, guardDeathFx, updateGuard } from './guardians.js';
@@ -26,82 +18,20 @@ import { damage } from './damage.js';
 import { ENEMY_GRACE } from '../data/balance.js';
 import { planetAttack } from './planetAttacks.js';
 
-export function buildEnemy(type) {
-  if (type.indexOf('g_') === 0) return buildGuard(type);
-  if (type === 'frigate' || type === 'cruiser' || type === 'carrier') return buildShipModel(type);
-  let g = new THREE.Group(),
-    m;
-  if (type === 'fighter') {
-    m = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), eMatRed);
-    m.scale.set(3, 1.6, 4.4);
-    g.add(m);
-    [-1, 1].forEach(function (s) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(5, 0.2, 2.2), eMatDark);
-      w.position.x = s * 3.6;
-      w.rotation.z = s * 0.25;
-      g.add(w);
-    });
-    g.add(glowSprite(18, eGlowTex));
-  } else if (type === 'shuttle') {
-    m = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 12, 10), eMatWhite);
-    m.rotation.x = Math.PI / 2;
-    g.add(m);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(2.2, 5, 10), eMatRed);
-    nose.rotation.x = Math.PI / 2;
-    nose.position.z = 8.5;
-    g.add(nose);
-    [-1, 1].forEach(function (s) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(9, 0.35, 5.5), eMatDark);
-      w.position.set(s * 5.6, -0.4, -2.5);
-      w.rotation.z = s * 0.12;
-      g.add(w);
-    });
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 3.6), eMatRed);
-    fin.position.set(0, 2.6, -5);
-    g.add(fin);
-    const eg = glowSprite(14, eEngTex);
-    eg.position.z = -7;
-    g.add(eg);
-    g.add(glowSprite(26, eGlowTex));
-  } else {
-    m = new THREE.Mesh(new THREE.BoxGeometry(11, 5, 48), eMatHull);
-    g.add(m);
-    const prow = new THREE.Mesh(new THREE.ConeGeometry(5.8, 14, 4), eMatHull);
-    prow.rotation.x = Math.PI / 2;
-    prow.rotation.z = Math.PI / 4;
-    prow.position.z = 31;
-    prow.scale.set(1, 1, 0.55);
-    g.add(prow);
-    const br = new THREE.Mesh(new THREE.BoxGeometry(6, 5, 10), eMatDark);
-    br.position.set(0, 5, -9);
-    g.add(br);
-    const br2 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3, 5), eMatRed);
-    br2.position.set(0, 9, -10);
-    g.add(br2);
-    [-1, 1].forEach(function (s) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(10, 0.8, 20), eMatDark);
-      wing.position.set(s * 9.5, -0.6, -8);
-      g.add(wing);
-      [-1, 1].forEach(function (zz) {
-        const tu = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.6, 3), eMatRed);
-        tu.position.set(s * 3.2, 3.2, zz * 9 + 8);
-        g.add(tu);
-        const ba = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 6), eMatDark);
-        ba.position.set(s * 3.2, 3.4, zz * 9 + 12);
-        g.add(ba);
-      });
-      const en = glowSprite(22, eEngTex);
-      en.position.set(s * 3.4, 0, -25);
-      g.add(en);
-      const li = new THREE.Mesh(new THREE.SphereGeometry(0.7, 6, 5), eMatLight);
-      li.position.set(s * 14.5, -0.6, -17);
-      g.add(li);
-    });
-    g.add(glowSprite(50, eGlowTex));
+/* 守衛由程式建模；其他敵艦先放空的群組，等模型載入完再由 attachShipModels 裝上。 */
+function createBody(type) {
+  if (type.startsWith('g_')) return buildGuard(type);
+  const group = new THREE.Group();
+  group.visible = false;
+  scene.add(group);
+  return group;
+}
+export function attachShipModels() {
+  for (const enemy of enemies) {
+    if (enemy.guard) continue;
+    enemy.model = createShipModel(enemy.type);
+    enemy.g.add(enemy.model.root);
   }
-  g.visible = false;
-  scene.add(g);
-  return g;
 }
 export const ENEMY_POOL = (function () {
   const spec = [],
@@ -138,7 +68,9 @@ export let enemies = [],
 ENEMY_POOL.forEach(function (sp) {
   const T = ENEMY_TYPES[sp.type];
   enemies.push({
-    g: buildEnemy(sp.type === 'dread' ? 'warship' : sp.type),
+    g: createBody(sp.type),
+    model: null,
+    bank: 0,
     sc: T.sc,
     type: sp.type,
     name: T.name,
@@ -452,23 +384,27 @@ export function hurtEnemy(d, dmg) {
     if (d.guard) guardDown(d);
   }
 }
+/* 敵方開火：朝玩家的預測位置射擊。spread 是左右偏移，kind 2 是重砲。 */
 export function eShot(d, speed, spread, kind, w, len, col, life) {
-  const dist = d.pos.distanceTo(game.pos),
-    lead = dist / speed;
+  const fromTurret = muzzlePosition(d, kind === 2, tmpB);
+  if (!fromTurret) tmpB.copy(d.pos);
+  const lead = tmpB.distanceTo(game.pos) / speed;
   tmpC
     .copy(game.pos)
     .addScaledVector(game.vel, lead * 0.75)
-    .sub(d.pos)
+    .sub(tmpB)
     .normalize();
   if (spread) {
     tmpE.crossVectors(tmpC, UPV).normalize();
     tmpC.addScaledVector(tmpE, spread).normalize();
   }
+  // 砲塔射擊從砲口前緣出發，其他敵人從機身前緣
+  tmpB.addScaledVector(tmpC, fromTurret ? d.sc * 4 : d.r * 0.9);
+  if (fromTurret) burst(tmpB, 3, d.sc * 5, d.sc * 0.5, 1, 0.6, 0.3, 0.18);
   tmpC.multiplyScalar(speed);
   tmpC.x += (Math.random() - 0.5) * 24;
   tmpC.y += (Math.random() - 0.5) * 24;
   tmpC.z += (Math.random() - 0.5) * 24;
-  tmpB.copy(d.pos).addScaledVector(tmpA.copy(tmpC).normalize(), d.r * 0.9);
   spawnBullet(false, tmpB, tmpC, life || 3.4, { kind: kind || 0, w: w || 1.5, len: len || 36, col: col });
 }
 function runSpawnTimers(dt) {
@@ -510,7 +446,7 @@ export function updateDrones(dt) {
       return;
     }
     if (!d.awake) {
-      d.ang += dt * (d.type === 'warship' ? 0.08 : 0.22);
+      d.ang += dt * 0.22;
       if (d.home) {
         const B = bodies[d.home];
         tmpB.set(
@@ -553,38 +489,8 @@ export function updateDrones(dt) {
         want.y += Math.sin(game.t * 0.9 + d.ph) * 40;
         want.addScaledVector(game.vel, 0.44);
         d.vel.lerp(want, 1 - Math.exp(-dt * 1.0));
-      } else if (d.type === 'dread') {
-        if (dist > 1800) want.copy(dir).multiplyScalar(150);
-        else if (dist < 1200) want.copy(dir).multiplyScalar(-90);
-        tmpC.set(-dir.z, 0, dir.x).multiplyScalar(d.side * 35);
-        want.add(tmpC);
-        want.addScaledVector(game.vel, 0.24);
-        d.vel.lerp(want, 1 - Math.exp(-dt * 0.5));
-      } else {
-        if (dist > 1100) want.copy(dir).multiplyScalar(170);
-        else if (dist < 700) want.copy(dir).multiplyScalar(-110);
-        tmpC.set(-dir.z, 0, dir.x).multiplyScalar(d.side * 55);
-        want.add(tmpC);
-        want.addScaledVector(game.vel, 0.32);
-        d.vel.lerp(want, 1 - Math.exp(-dt * 0.7));
       }
       d.pos.addScaledVector(d.vel, dt);
-      if (d.burst > 0) {
-        d.burstT -= dt;
-        if (d.burstT <= 0) {
-          d.burstT = 0.16;
-          d.burst--;
-          eShot(d, 540, 0, 0, 2.2, 56, [1, 0.3, 0.15], 3.4);
-        }
-      }
-      if (d.charge > 0) {
-        d.charge -= dt;
-        if (d.charge <= 0) {
-          for (let cq = -1; cq <= 1; cq++) eShot(d, 340, cq * 0.05, 2, 9, 72, [1, 0.45, 0.15], 6.5);
-          ring(d.pos, d.r * 1.6, 0xffa060, 0.6);
-          state.shake = Math.max(state.shake, 0.25);
-        }
-      }
       d.fireT -= dt;
       if (d.fireT <= 0 && dist > 90) {
         if (d.type === 'fighter' && dist < 950) {
@@ -594,38 +500,12 @@ export function updateDrones(dt) {
           d.fireT = 2.4 + Math.random() * 1.1;
           eShot(d, 430, -0.05, 0, 1.8, 44, [1, 0.7, 0.2], 3.6);
           eShot(d, 430, 0.05, 0, 1.8, 44, [1, 0.7, 0.2], 3.6);
-        } else if (d.type === 'dread' && dist < 2700) {
-          if (Math.random() < 0.55 && d.charge <= 0) {
-            d.fireT = 5.2 + Math.random() * 1.5;
-            d.charge = 1.1;
-            ring(d.pos, d.r * 2.2, 0xff5a30, 1.1);
-            state.events.push({ type: 'cannon', name: d.name });
-          } else {
-            d.fireT = 3.2 + Math.random();
-            d.burst = 5;
-            d.burstT = 0;
-          }
-        } else if (d.type === 'warship' && dist < 1700) {
-          if (Math.random() < 0.38) {
-            d.fireT = 3.4 + Math.random() * 1.2;
-            for (let q = -2; q <= 2; q++) eShot(d, 380, q * 0.07, 1, 3.2, 40, [1, 0.35, 0.6], 4.4);
-          } else {
-            d.fireT = 2.6 + Math.random() * 1.0;
-            d.burst = 3;
-            d.burstT = 0;
-          }
         }
       }
       if (dist < d.r + 3 && !game.result && d.ramT <= 0) {
-        if (d.type === 'warship' || d.type === 'dread') {
-          d.ramT = 1.2;
-          damage(d.type === 'dread' ? 25 : 14, 'drone');
-          burst(game.pos, 12, 24, 1.0, 1, 0.5, 0.3, 0.6);
-        } else {
-          if (damage(d.type === 'shuttle' ? 10 : 8, 'drone')) burst(game.pos, 12, 24, 1.0, 1, 0.5, 0.3, 0.6);
-          killDrone(d, false);
-          return;
-        }
+        if (damage(d.type === 'shuttle' ? 10 : 8, 'drone')) burst(game.pos, 12, 24, 1.0, 1, 0.5, 0.3, 0.6);
+        killDrone(d, false);
+        return;
       }
     }
     ORDER.forEach(function (id) {
@@ -639,15 +519,6 @@ export function updateDrones(dt) {
     });
     d.g.position.copy(d.pos);
     d.g.scale.setScalar(d.sc * (1 + d.flash * 0.06));
-    if (d.awake || d.type !== 'fighter') {
-      if (d.vel.lengthSq() > 4) {
-        tmpC.copy(d.pos).add(d.vel);
-        d.g.lookAt(tmpC);
-      }
-    }
-    if (d.awake && (d.type === 'warship' || d.type === 'dread')) {
-      tmpC.copy(game.pos);
-      d.g.lookAt(tmpC);
-    }
+    turnFighter(d, dt, dist);
   });
 }

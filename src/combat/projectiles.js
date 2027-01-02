@@ -5,8 +5,10 @@ import { ORDER, SUN_R } from '../data/solarSystem.js';
 import { bodies, addScar } from '../world/planets.js';
 import { belt, rings } from '../world/asteroids.js';
 import { burst, emit } from '../fx/particles.js';
-import { pfx } from '../fx/breakup.js';
-import * as THREE from 'three';
+import { flare } from '../fx/flares.js';
+import { lightning } from '../fx/tracers.js';
+import { POWER } from '../data/upgrades.js';
+import { popDamage } from '../ui/damageNumbers.js';
 import { PHIT, game } from '../game/session.js';
 import { award } from '../game/score.js';
 import {
@@ -14,6 +16,7 @@ import {
   NBUL,
   bChill,
   bDamage,
+  bGhost,
   bHome,
   bKind,
   bLife,
@@ -24,11 +27,14 @@ import {
 } from './bullets.js';
 import { damage, fieldHit, hitPlanet } from './damage.js';
 import { enemies, hurtEnemy } from './enemies.js';
+import { hullDistance } from './shipBody.js';
+import { hitMeteor } from './meteors.js';
 import { isExposed } from './planetAttacks.js';
 import { boss, bossHit } from './sunBoss.js';
 
 const MAX_STEP = 22; // 每小步最多前進的距離，避免高速子彈穿過目標
 const DEFAULT_ENEMY_DAMAGE = [5, 7, 16]; // 依子彈種類（一般、散彈、重砲）
+const RAIL = 3; // 玩家磁軌砲的 kind
 const point = new V3();
 const heading = new V3();
 const toTarget = new V3();
@@ -40,23 +46,40 @@ function markHit(kind) {
   state.crossKind = kind;
 }
 
-/* 強化「電弧連鎖」：命中敵人後跳到附近另一台。 */
-function chainArc(source, dmg) {
-  const reach = 260 + 80 * game.up.arc;
-  let next = null;
-  let nearest = reach;
-  for (const enemy of enemies) {
-    if (!enemy.alive || enemy === source) continue;
-    const distance = enemy.pos.distanceTo(source.pos) - enemy.r;
-    if (distance < nearest) {
-      nearest = distance;
-      next = enemy;
-    }
+/* 命中火花：大小隨距離放大，遠處打中也看得見。normal 是表面朝外的方向。 */
+const normal = new V3();
+function impact(rgb, strength) {
+  const size = Math.max(7, Math.min(95, point.distanceTo(game.pos) * 0.055)) * strength;
+  flare('spark', point, rgb, size * 0.5, size * 1.7, 0.16);
+  flare('glow', point, rgb, size * 0.7, size * 0.3, 0.1);
+  for (let n = 0; n < 4; n++) {
+    const speed = size * (1.5 + Math.random() * 3.5);
+    heading.randomDirection().multiplyScalar(0.7).add(normal).multiplyScalar(speed);
+    emit(point.x, point.y, point.z, heading.x, heading.y, heading.z, 0.35, size * 0.055, ...rgb);
   }
-  if (!next) return;
-  const geometry = new THREE.BufferGeometry().setFromPoints([source.pos.clone(), next.pos.clone()]);
-  pfx({ lines: true, geoObj: geometry, col: 0x9fd8ff, op: 1, pos: new V3(), s0: 1, s1: 1, dur: 0.16 });
-  hurtEnemy(next, dmg * 0.5 * game.up.arc);
+}
+
+/* 強化「電弧連鎖」：命中敵人後依序跳到最近的其他敵人。 */
+function chainArc(source, dmg) {
+  const struck = [source];
+  for (let jump = 0; jump < game.up.arc; jump++) {
+    const from = struck[struck.length - 1];
+    let next = null;
+    let nearest = POWER.arcReach;
+    for (const enemy of enemies) {
+      if (!enemy.alive || struck.includes(enemy)) continue;
+      const distance = enemy.pos.distanceTo(from.pos) - enemy.r;
+      if (distance < nearest) {
+        nearest = distance;
+        next = enemy;
+      }
+    }
+    if (!next) return;
+    lightning(from.pos, next.pos, 1.1, [0.5, 0.75, 1], 0.2, 7, 0.1);
+    flare('spark', next.pos, [0.5, 0.8, 1], next.r * 0.6, next.r * 1.8, 0.2);
+    struck.push(next);
+    hurtEnemy(next, dmg * POWER.arcDamage);
+  }
 }
 
 /* 把速度方向朝目標轉，最多轉 turnRate 弧度。 */
@@ -75,11 +98,11 @@ function steerBullet(i, target, turnRate) {
   bVel[i * 3 + 2] = heading.z;
 }
 
-/* 導引光束：找前方錐形範圍內角度最小的目標。 */
+/* 追蹤飛彈：找前方錐形範圍內角度最小的敵人；沒有敵人就飛向正在攻擊的行星。 */
 function homingTarget(i) {
   heading.set(bVel[i * 3], bVel[i * 3 + 1], bVel[i * 3 + 2]).normalize();
   let best = null;
-  let bestAngle = 0.42;
+  let bestAngle = 0.9;
   const consider = (pos, maxDistance) => {
     toTarget.set(pos.x - bPos[i * 3], pos.y - bPos[i * 3 + 1], pos.z - bPos[i * 3 + 2]);
     const distance = toTarget.length();
@@ -92,7 +115,8 @@ function homingTarget(i) {
   };
   for (const enemy of enemies) if (enemy.alive) consider(enemy.pos, 1800);
   if (boss.alive && boss.stage === 2) consider(boss.pos, Infinity);
-  return best;
+  const planet = game.hitPl;
+  return best || (planet && planet.state === 'alive' ? planet.pos : null);
 }
 
 /* 貫穿彈命中後還能繼續飛；回傳 true 代表子彈消失。 */
@@ -108,33 +132,46 @@ function playerBulletHits(i) {
   for (const id of ORDER) {
     const planet = bodies[id];
     if (planet.state === 'dead' || point.distanceTo(planet.pos) >= planet.R * PHIT) continue;
+    normal.copy(point).sub(planet.pos).normalize();
     if (planet.state === 'alive') {
       const weak = isExposed(planet);
-      hitPlanet(planet, bDamage[i]);
-      addScar(planet, point, 0.035 + 2.2 / planet.R);
+      const heavy = bKind[i] === RAIL;
+      const dealt = hitPlanet(planet, bDamage[i] * (1 + POWER.armorBonus * game.up.pierce));
+      addScar(planet, point, (0.035 + 2.2 / planet.R) * (heavy ? 2 : 1));
       markHit(weak ? 'weak' : 'planet');
       award('proxScore', 1);
       state.events.push({ type: 'phit', weak });
-      if (weak) burst(point, 4, planet.R * 0.5, Math.max(2, planet.R * 0.02), 1, 0.85, 0.3, 0.45);
+      popDamage(planet, point, dealt, weak ? 'weak' : 'planet');
+      impact(weak ? [1, 0.85, 0.3] : [1, 0.55, 0.25], (weak ? 1.35 : 1) * (heavy ? 2 : 1));
     }
-    burst(point, 4, Math.max(26, planet.R * 0.25), Math.max(1.5, planet.R * 0.014), 1, 0.6, 0.35, 0.4);
     return true;
   }
   for (const enemy of enemies) {
-    if (!enemy.alive || enemy.pos.distanceTo(point) >= enemy.r) continue;
+    if (!enemy.alive || hullDistance(enemy, point) > 0) continue;
     markHit('enemy');
-    burst(point, 5, 26, 0.9, 1, 0.7, 0.4, 0.3);
+    normal.copy(point).sub(enemy.pos).normalize();
+    impact([1, 0.7, 0.4], bKind[i] === RAIL ? 1.8 : 0.8);
     state.events.push({ type: 'tick' });
+    popDamage(enemy, point, bDamage[i], 'enemy');
     hurtEnemy(enemy, bDamage[i]);
     if (game.up.arc) chainArc(enemy, bDamage[i]);
     return consume(i);
   }
+  if (hitMeteor(point, bDamage[i])) {
+    markHit('enemy');
+    impact([1, 0.8, 0.5], 0.8);
+    state.events.push({ type: 'tick' });
+    return consume(i);
+  }
   if (boss.alive && boss.pos.distanceTo(point) < SUN_R) {
-    if (bossHit(bDamage[i])) {
+    normal.copy(point).sub(boss.pos).normalize();
+    const dealt = bDamage[i] * (1 + POWER.armorBonus * game.up.pierce);
+    if (bossHit(dealt)) {
       state.crossKind = 'enemy';
-      burst(point, 4, 40, 2, 1, 0.6, 0.25, 0.4);
+      popDamage(boss, point, dealt, 'enemy');
+      impact([1, 0.75, 0.3], 1.1);
       state.events.push({ type: 'tick' });
-    } else burst(point, 3, 30, 2, 0.6, 0.8, 1, 0.3);
+    } else impact([0.6, 0.8, 1], 0.9);
     return true;
   }
   if (fieldHit(belt, point, 2.5) || fieldHit(rings, point, 2.5)) {
@@ -163,6 +200,10 @@ export function updateProjectiles(dt) {
     bLife[i] -= dt;
     if (bLife[i] <= 0) {
       bulletAlive[i] = 0;
+      continue;
+    }
+    if (bGhost[i]) {
+      for (let axis = 0; axis < 3; axis++) bPos[i * 3 + axis] += bVel[i * 3 + axis] * dt;
       continue;
     }
     const isPlayer = i < NB;

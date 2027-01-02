@@ -1,24 +1,7 @@
 import * as THREE from 'three';
 import { TAU, scene } from '../core/scene.js';
-import { NL, lineBase, lineGeo } from '../world/orbs.js';
 
-export const lineMat = new THREE.LineBasicMaterial({
-  color: 0xbfe6ff,
-  transparent: true,
-  opacity: 0,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-});
-export const lines = new THREE.LineSegments(lineGeo, lineMat);
-lines.frustumCulled = false;
-scene.add(lines);
-export const LB = 220;
-for (let li = 0; li < NL; li++) {
-  lineBase[li * 3] = (Math.random() * 2 - 1) * LB;
-  lineBase[li * 3 + 1] = (Math.random() * 2 - 1) * LB;
-  lineBase[li * 3 + 2] = (Math.random() * 2 - 1) * LB;
-}
-export const PN = 700,
+export const PN = 2400,
   pPos = new Float32Array(PN * 3),
   pCol = new Float32Array(PN * 4),
   pSize = new Float32Array(PN);

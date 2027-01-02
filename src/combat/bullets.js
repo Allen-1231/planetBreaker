@@ -1,244 +1,130 @@
-import * as THREE from 'three';
-import { DPR, V3, camera, scene } from '../core/scene.js';
+/* 子彈與 Boss 光束的資料。玩家與敵方共用同一個物件池，前 NB 格是玩家的。
+   飛行與命中在 projectiles.js，繪製在 fx/tracers.js。 */
+import { V3 } from '../core/scene.js';
+import { STYLE, beginShots, drawShot, endShots } from '../fx/tracers.js';
 
-/* ---------- weapon & effect systems ---------- */
-export const NB = 720,
-  NE = 320,
-  NBUL = NB + NE,
-  NBEAM = 8,
-  NRIB = NBUL + NBEAM,
-  UPV = new V3(0, 1, 0);
-export const bulletAlive = new Uint8Array(NBUL),
-  bPos = new Float32Array(NBUL * 3),
-  bVel = new Float32Array(NBUL * 3),
-  bLife = new Float32Array(NBUL),
-  bOrg = new Float32Array(NBUL * 3);
-export const bPierce = new Uint8Array(NBUL),
-  bHome = new Uint8Array(NBUL),
-  bChill = new Uint8Array(NBUL), // 命中後會凍結推進器
-  bDamage = new Float32Array(NBUL), // 0 代表用該種子彈的預設傷害
-  bKind = new Uint8Array(NBUL),
-  bLen = new Float32Array(NBUL),
-  bW = new Float32Array(NBUL),
-  bCol = new Float32Array(NBUL * 3);
-export const bulPos = new Float32Array(NBUL * 3),
-  bulCol = new Float32Array(NBUL * 3),
-  bulSize = new Float32Array(NBUL);
-export const bulGeo = new THREE.BufferGeometry();
-bulGeo.setAttribute('position', new THREE.BufferAttribute(bulPos, 3));
-bulGeo.setAttribute('aCol', new THREE.BufferAttribute(bulCol, 3));
-bulGeo.setAttribute('aSize', new THREE.BufferAttribute(bulSize, 1));
-export const bulPts = new THREE.Points(
-  bulGeo,
-  new THREE.ShaderMaterial({
-    uniforms: { uPx: { value: DPR } },
-    vertexShader:
-      'attribute vec3 aCol; attribute float aSize; uniform float uPx; varying vec3 vC; void main(){ vC = aCol; gl_PointSize = aSize * uPx; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-    fragmentShader:
-      'varying vec3 vC; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float a = pow(1.0 - d, 1.4); gl_FragColor = vec4(mix(vC, vec3(1.0), 0.55) * a, a); }',
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  }),
-);
-bulPts.frustumCulled = false;
-scene.add(bulPts);
-/* stretched energy-bolt ribbons (bullets + beams share one mesh) */
-export const ribPos = new Float32Array(NRIB * 12),
-  ribUv = new Float32Array(NRIB * 8),
-  ribCol = new Float32Array(NRIB * 12),
-  ribIdx = new Uint16Array(NRIB * 6);
-(function () {
-  for (let i = 0; i < NRIB; i++) {
-    const o = i * 4;
-    ribUv.set([0, -1, 0, 1, 1, -1, 1, 1], i * 8);
-    ribIdx.set([o, o + 1, o + 2, o + 1, o + 3, o + 2], i * 6);
-    for (let k = 0; k < 4; k++) ribPos[i * 12 + k * 3 + 1] = -1e7;
+export const NB = 720;
+export const NBUL = NB + 320;
+export const NBEAM = 16; // 3、4 號給 Boss，8 號之後給行星的瞄準線
+export const UPV = new V3(0, 1, 0);
+
+export const bulletAlive = new Uint8Array(NBUL);
+export const bPos = new Float32Array(NBUL * 3);
+export const bVel = new Float32Array(NBUL * 3);
+export const bLife = new Float32Array(NBUL);
+export const bPierce = new Uint8Array(NBUL);
+export const bHome = new Uint8Array(NBUL);
+export const bChill = new Uint8Array(NBUL); // 命中後會凍結推進器
+export const bGhost = new Uint8Array(NBUL); // 只有外觀、沒有命中判定（例如飛向落點的隕石）
+export const bDamage = new Float32Array(NBUL); // 0 代表用該種子彈的預設傷害
+export const bKind = new Uint8Array(NBUL);
+const bOrigin = new Float32Array(NBUL * 3);
+const bLength = new Float32Array(NBUL);
+const bWidth = new Float32Array(NBUL);
+const bColor = new Float32Array(NBUL * 3);
+const bStyle = new Uint8Array(NBUL);
+
+/* 找空位；玩家的格子用完時，覆蓋剩餘時間最短的那一發。 */
+function freeSlot(isPlayer) {
+  const start = isPlayer ? 0 : NB;
+  const end = isPlayer ? NB : NBUL;
+  let oldest = -1;
+  let shortest = Infinity;
+  for (let i = start; i < end; i++) {
+    if (!bulletAlive[i]) return i;
+    if (isPlayer && bLife[i] < shortest) {
+      shortest = bLife[i];
+      oldest = i;
+    }
   }
-})();
-export const ribGeo = new THREE.BufferGeometry();
-ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
-ribGeo.setAttribute('uv', new THREE.BufferAttribute(ribUv, 2));
-ribGeo.setAttribute('aC', new THREE.BufferAttribute(ribCol, 3));
-ribGeo.setIndex(new THREE.BufferAttribute(ribIdx, 1));
-export const ribMesh = new THREE.Mesh(
-  ribGeo,
-  new THREE.ShaderMaterial({
-    vertexShader:
-      'attribute vec3 aC; varying vec2 vUv; varying vec3 vC; void main(){ vUv = uv; vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-    fragmentShader:
-      'varying vec2 vUv; varying vec3 vC; void main(){ float v = vUv.y, u = vUv.x; float along = smoothstep(0.0, 0.8, u) * (1.0 - smoothstep(0.9, 1.0, u)); float core = exp(-v * v * 18.0); float glow = exp(-v * v * 3.4) * 0.6; vec3 c = vC * glow + vec3(1.0) * core * 0.95 + vC * core * 0.35; gl_FragColor = vec4(c * along, 1.0); }',
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-  }),
-);
-ribMesh.frustumCulled = false;
-scene.add(ribMesh);
-export const beams = [];
-for (let bmI = 0; bmI < NBEAM; bmI++)
-  beams.push({ on: false, a: new V3(), b: new V3(), w: 1, r: 1, g: 1, bl: 1, k: 1 });
-export function setBeam(i, a, b, w, r, g, bl, k) {
-  const m = beams[i];
-  m.on = true;
-  m.a.copy(a);
-  m.b.copy(b);
-  m.w = w;
-  m.r = r;
-  m.g = g;
-  m.bl = bl;
-  m.k = k;
+  return oldest;
+}
+
+/* options：kind 傷害種類、dmg 傷害、pierce 貫穿數、home 追蹤強度、chill 凍結、ghost 無判定，
+   col 顏色、w 半寬、len 長度、style 外觀。 */
+export function spawnBullet(isPlayer, position, velocity, life, options = {}) {
+  const i = freeSlot(isPlayer);
+  if (i < 0) return -1;
+  const k = i * 3;
+  bulletAlive[i] = 1;
+  bPos[k] = bOrigin[k] = position.x;
+  bPos[k + 1] = bOrigin[k + 1] = position.y;
+  bPos[k + 2] = bOrigin[k + 2] = position.z;
+  bVel[k] = velocity.x;
+  bVel[k + 1] = velocity.y;
+  bVel[k + 2] = velocity.z;
+  bLife[i] = life;
+  bKind[i] = options.kind || 0;
+  bPierce[i] = options.pierce || 0;
+  bHome[i] = options.home || 0;
+  bChill[i] = options.chill || 0;
+  bGhost[i] = options.ghost || 0;
+  bDamage[i] = options.dmg || 0;
+  bLength[i] = options.len || 36;
+  bWidth[i] = options.w || 1.5;
+  bStyle[i] = options.style ?? (options.kind === 2 ? STYLE.orb : STYLE.bolt);
+  const color = options.col || (isPlayer ? [0.3, 0.85, 1.0] : [1.0, 0.32, 0.16]);
+  bColor[k] = color[0];
+  bColor[k + 1] = color[1];
+  bColor[k + 2] = color[2];
+  return i;
+}
+
+const beams = Array.from({ length: NBEAM }, () => ({
+  on: false,
+  a: new V3(),
+  b: new V3(),
+  w: 1,
+  rgb: [1, 1, 1],
+}));
+export function setBeam(i, a, b, width, red, green, blue, brightness) {
+  const beam = beams[i];
+  beam.on = true;
+  beam.a.copy(a);
+  beam.b.copy(b);
+  beam.w = width;
+  beam.rgb = [red * brightness, green * brightness, blue * brightness];
 }
 export function clearBeam(i) {
   beams[i].on = false;
 }
-export const rq = new V3(),
-  rd = new V3(),
-  rs = new V3();
-export function hideRib(slot) {
-  const o = slot * 12;
-  for (let k = 0; k < 4; k++) ribPos[o + k * 3 + 1] = -1e7;
-}
-export function writeRib(slot, hx, hy, hz, tx, ty, tz, hwMin, hwMax, r, g, b, kk) {
-  rd.set(hx - tx, hy - ty, hz - tz);
-  const L = rd.length();
-  if (L < 1e-3) {
-    hideRib(slot);
-    return;
-  }
-  rd.multiplyScalar(1 / L);
-  const mx = (hx + tx) * 0.5,
-    my = (hy + ty) * 0.5,
-    mz = (hz + tz) * 0.5;
-  rq.set(camera.position.x - mx, camera.position.y - my, camera.position.z - mz);
-  let dist = rq.length(),
-    hw = Math.max(dist * 0.002 * (kk || 1), Math.min(dist * 0.0036 * (kk || 1), hwMax));
-  if (hwMin > hw) hw = hwMin;
-  rs.crossVectors(rd, rq);
-  let sl = rs.length();
-  if (sl < 1e-3) {
-    rs.crossVectors(rd, UPV);
-    sl = rs.length() || 1;
-  }
-  rs.multiplyScalar(hw / sl);
-  const o = slot * 12;
-  ribPos[o] = tx - rs.x;
-  ribPos[o + 1] = ty - rs.y;
-  ribPos[o + 2] = tz - rs.z;
-  ribPos[o + 3] = tx + rs.x;
-  ribPos[o + 4] = ty + rs.y;
-  ribPos[o + 5] = tz + rs.z;
-  ribPos[o + 6] = hx - rs.x;
-  ribPos[o + 7] = hy - rs.y;
-  ribPos[o + 8] = hz - rs.z;
-  ribPos[o + 9] = hx + rs.x;
-  ribPos[o + 10] = hy + rs.y;
-  ribPos[o + 11] = hz + rs.z;
-  for (let k = 0; k < 4; k++) {
-    ribCol[o + k * 3] = r;
-    ribCol[o + k * 3 + 1] = g;
-    ribCol[o + k * 3 + 2] = b;
-  }
-}
-export function spawnBullet(isPlayer, p, v, life, o) {
-  o = o || {};
-  const s = isPlayer ? 0 : NB,
-    e = isPlayer ? NB : NBUL;
-  let fi = -1,
-    oldL = 1e9;
-  for (let i = s; i < e; i++) {
-    if (!bulletAlive[i]) {
-      fi = i;
-      break;
-    }
-    if (isPlayer && bLife[i] < oldL) {
-      oldL = bLife[i];
-      fi = i;
-    }
-  }
-  if (fi >= 0) {
-    const i = fi;
-    bulletAlive[i] = 1;
-    bPos[i * 3] = p.x;
-    bPos[i * 3 + 1] = p.y;
-    bPos[i * 3 + 2] = p.z;
-    bOrg[i * 3] = p.x;
-    bOrg[i * 3 + 1] = p.y;
-    bOrg[i * 3 + 2] = p.z;
-    bVel[i * 3] = v.x;
-    bVel[i * 3 + 1] = v.y;
-    bVel[i * 3 + 2] = v.z;
-    bLife[i] = life;
-    bKind[i] = o.kind || 0;
-    bPierce[i] = o.pierce || 0;
-    bHome[i] = o.home || 0;
-    bChill[i] = o.chill || 0;
-    bDamage[i] = o.dmg || 0;
-    bLen[i] = o.len || (isPlayer ? 40 : 36);
-    bW[i] = o.w || (isPlayer ? 22 : 1.5);
-    const c = o.col || (isPlayer ? [0.3, 0.85, 1.0] : [1.0, 0.32, 0.16]);
-    bCol[i * 3] = c[0];
-    bCol[i * 3 + 1] = c[1];
-    bCol[i * 3 + 2] = c[2];
-    bulCol[i * 3] = c[0];
-    bulCol[i * 3 + 1] = c[1];
-    bulCol[i * 3 + 2] = c[2];
-    return i;
-  }
-  return -1;
-}
+
+/* 敵彈在遠處也要看得見才閃得掉，所以各有螢幕上的最小寬度（像素）。
+   玩家的是負值，代表同時限制最大寬度（見 tracers.js）。 */
+const MIN_PIXELS = { player: -2.2, enemy: 2.6, heavy: 5 };
+
 export function syncBullets() {
+  beginShots();
   for (let i = 0; i < NBUL; i++) {
-    if (!bulletAlive[i]) {
-      bulSize[i] = 0;
-      bulPos[i * 3 + 1] = -1e7;
-      hideRib(i);
-      continue;
-    }
-    const x = bPos[i * 3],
-      y = bPos[i * 3 + 1],
-      z = bPos[i * 3 + 2];
-    bulPos[i * 3] = x;
-    bulPos[i * 3 + 1] = y;
-    bulPos[i * 3 + 2] = z;
-    bulSize[i] = i < NB ? 15 : bKind[i] === 2 ? 56 : bKind[i] === 1 ? 11 : 14;
-    const vx = bVel[i * 3],
-      vy = bVel[i * 3 + 1],
-      vz = bVel[i * 3 + 2],
-      sp = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
-    const ox = x - bOrg[i * 3],
-      oy = y - bOrg[i * 3 + 1],
-      oz = z - bOrg[i * 3 + 2],
-      od = Math.sqrt(ox * ox + oy * oy + oz * oz),
-      L = Math.min(bLen[i], od);
-    writeRib(
-      i,
+    if (!bulletAlive[i]) continue;
+    const k = i * 3;
+    const x = bPos[k];
+    const y = bPos[k + 1];
+    const z = bPos[k + 2];
+    const vx = bVel[k];
+    const vy = bVel[k + 1];
+    const vz = bVel[k + 2];
+    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+    // 剛發射時尾跡不能長到砲口後方
+    const travelled = Math.hypot(x - bOrigin[k], y - bOrigin[k + 1], z - bOrigin[k + 2]);
+    const back = Math.min(bLength[i], travelled) / speed;
+    const pixels = i < NB ? MIN_PIXELS.player : bKind[i] === 2 ? MIN_PIXELS.heavy : MIN_PIXELS.enemy;
+    drawShot(
       x,
       y,
       z,
-      x - (vx / sp) * L,
-      y - (vy / sp) * L,
-      z - (vz / sp) * L,
-      0,
-      bW[i],
-      bCol[i * 3],
-      bCol[i * 3 + 1],
-      bCol[i * 3 + 2],
-      i < NB ? 5.5 : 1,
+      x - vx * back,
+      y - vy * back,
+      z - vz * back,
+      bWidth[i],
+      bColor[k],
+      bColor[k + 1],
+      bColor[k + 2],
+      bStyle[i],
+      pixels,
     );
   }
-  for (let q = 0; q < NBEAM; q++) {
-    const m = beams[q];
-    if (!m.on) {
-      hideRib(NBUL + q);
-      continue;
-    }
-    writeRib(NBUL + q, m.b.x, m.b.y, m.b.z, m.a.x, m.a.y, m.a.z, 0, m.w, m.r * m.k, m.g * m.k, m.bl * m.k);
-  }
-  bulGeo.attributes.position.needsUpdate = true;
-  bulGeo.attributes.aSize.needsUpdate = true;
-  bulGeo.attributes.aCol.needsUpdate = true;
-  ribGeo.attributes.position.needsUpdate = true;
-  ribGeo.attributes.aC.needsUpdate = true;
+  for (const { on, a, b, w, rgb } of beams)
+    if (on) drawShot(b.x, b.y, b.z, a.x, a.y, a.z, w, rgb[0], rgb[1], rgb[2], STYLE.beam, 1.2);
+  endShots();
 }

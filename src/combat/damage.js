@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { state } from '../core/state.js';
 import { V3 } from '../core/scene.js';
 import { BELT_R, ORDER, SUN_R } from '../data/solarSystem.js';
@@ -6,17 +5,21 @@ import { bodies } from '../world/planets.js';
 import { ZERO, belt, fieldCands, rings } from '../world/asteroids.js';
 import { burst } from '../fx/particles.js';
 import { HULL_MAX, PLANET_REWARDS, game } from '../game/session.js';
-import { fireball, ring } from '../fx/explosions.js';
-import { PFX_TH, pfxDying, planetFx } from '../fx/breakup.js';
+import { explosion } from '../fx/flares.js';
+import { beginCollapse, breakPlanet } from '../fx/planetBreak.js';
 import { spawnDebris } from '../fx/debris.js';
 import { enemies, hurtEnemy } from './enemies.js';
 import { award, bump } from '../game/score.js';
 import { planetDamageMultiplier, stopAttack } from './planetAttacks.js';
+import { absorbWithShield } from './powers.js';
+import { hitMeteor } from './meteors.js';
+import { hullDistance } from './shipBody.js';
 import { boss, bossHit } from './sunBoss.js';
 
 /* ---------- core update (no rendering) ---------- */
 export function damage(amount, kind) {
   if ((game.invuln > 0 && kind !== 'bullet') || game.result) return false;
+  if (game.dashT > 0 || absorbWithShield()) return false; // 側閃期間無敵；護盾可擋一次
   amount *= 1 - 0.12 * game.up.hull;
   if (kind === 'bullet' || kind === 'drone' || kind === 'beam' || kind === 'planetAttack') amount *= 0.65;
   game.hull -= amount;
@@ -36,6 +39,8 @@ export function damage(amount, kind) {
   state.events.push({ type: 'hit', kind: kind, amount: amount });
   return true;
 }
+const COLLAPSE_SECONDS = 2.4; // 血量歸零到炸開之間的塌縮演出
+
 export function nearestPlanet() {
   let best = null,
     bd = 1e12;
@@ -138,8 +143,9 @@ export function fieldHit(f, p, r) {
   }
   return n;
 }
+/* 回傳實際造成的傷害（含破綻倍率），用來顯示傷害數字。 */
 export function hitPlanet(B, dmg) {
-  if (B.state !== 'alive') return;
+  if (B.state !== 'alive') return 0;
   dmg *= planetDamageMultiplier(B);
   if (game) {
     game.hitPl = B;
@@ -151,25 +157,29 @@ export function hitPlanet(B, dmg) {
   if (B.hp <= 0) {
     B.hp = 0;
     B.state = 'dying';
-    B.dyingT = 1.5;
+    B.dyingT = COLLAPSE_SECONDS;
     state.events.push({ type: 'dying', id: B.id });
-    pfxDying(B);
+    beginCollapse(B, COLLAPSE_SECONDS);
   }
+  return dmg;
 }
+const BOMB_PLANET_LIMIT = 0.3; // 一顆炸彈最多造成行星最大血量的比例
 export function boom(p, radius, dmg) {
-  fireball(p, radius * 1.3, 0.7);
-  ring(p, radius * 2.2, 0xffc680, 0.7);
+  explosion(p, radius * 1.5);
   burst(p, 40, radius * 0.8, 2.0, 1, 0.7, 0.3, 0.9);
   game.bombsUsed++;
   state.shake = Math.max(state.shake, Math.max(0.3, 1.6 - game.pos.distanceTo(p) / 700));
   if (boss.alive && boss.pos.distanceTo(p) < radius + SUN_R) bossHit(dmg * 0.8);
   enemies.forEach(function (d) {
-    if (d.alive && d.pos.distanceTo(p) < radius + d.r) hurtEnemy(d, dmg);
+    if (d.alive && hullDistance(d, p) < radius) hurtEnemy(d, dmg);
   });
   ORDER.forEach(function (id) {
     const B = bodies[id];
-    if (B.state === 'alive' && B.pos.distanceTo(p) < radius + B.R) hitPlanet(B, dmg * 1.5);
+    if (B.state === 'alive' && B.pos.distanceTo(p) < radius + B.R)
+      // 小行星血量低，設上限才不會一兩顆炸彈就結束，看不到它的招式
+      hitPlanet(B, Math.min(dmg * 1.5, B.maxHp * BOMB_PLANET_LIMIT));
   });
+  hitMeteor(p, dmg, radius);
   fieldHit(belt, p, radius * 0.9);
   fieldHit(rings, p, radius * 0.9);
   state.events.push({ type: 'boom' });
@@ -182,17 +192,16 @@ export function destroyPlanet(B) {
   game.hull = Math.min(HULL_MAX, game.hull + 25);
   game.bombs++;
   stopAttack();
-  planetFx(B);
-  spawnDebris(B, Math.round(Math.min(520, Math.max(160, B.R * 1.5))));
-  const tcc = new THREE.Color(PFX_TH[B.id].a);
-  burst(B.pos, 60, B.R * 1.2, Math.max(3, B.R * 0.04), tcc.r, tcc.g, tcc.b, 1.4);
+  breakPlanet(B);
+  spawnDebris(B, Math.round(Math.min(420, Math.max(140, B.R * 1.2))));
   const dist = game.pos.distanceTo(B.pos);
   state.shake = Math.max(state.shake, Math.max(0.6, 3.2 - dist / (B.R * 2.2)));
   state.flashVig = Math.max(state.flashVig, Math.max(0.4, 1.1 - dist / (B.R * 8)));
-  state.slowT = 1.1;
+  state.hitStop = 0.12;
+  state.slowT = 1.3;
   state.events.push({ type: 'pdie', id: B.id });
   if (game.destroyed >= ORDER.length) {
     game.bossT = 3.4;
     state.events.push({ type: 'bossWarn' });
-  } else game.pickT = 2.4;
+  } else game.pickT = 3.2;
 }

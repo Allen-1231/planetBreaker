@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { V3 } from '../core/scene.js';
+import { POWER } from '../data/upgrades.js';
 import { game } from './session.js';
 
 /* ---------- combo / score ---------- */
@@ -10,9 +11,11 @@ export function award(key, base) {
   const m = comboMult();
   game[key] += base * m;
 }
+/* 連擊多久沒延續就中斷。 */
+export const comboSeconds = () => 4.2 + POWER.frenzySeconds * game.up.frenzy;
 export function bump(n) {
   game.combo += n;
-  game.comboT = 4.2 + 1.2 * game.up.chain;
+  game.comboT = comboSeconds();
   if (game.combo > game.maxCombo) game.maxCombo = game.combo;
 }
 export function clampN(v, a, b) {

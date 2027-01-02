@@ -21,19 +21,80 @@ const note = (semitones) => D4 * SEMITONE ** semitones;
 
 export const sfx = {
   /* ---- 武器 ---- */
+  /* 三層：短促的氣爆（打擊感）、下滑的能量聲（科幻感）、低頻的後座力 */
   shot(hot) {
     if (tooSoon('shot', 0.04)) return;
+    const pitch = hot ? 880 : 1180;
     tone({
-      freq: vary(hot ? 1150 : 1500),
-      to: 240,
-      type: 'triangle',
-      gain: 0.24,
-      attack: 0.002,
-      decay: 0.09,
-      pan: vary(0, 0),
+      freq: vary(pitch),
+      to: 170,
+      type: 'sawtooth',
+      cutoff: 3200,
+      cutoffTo: 500,
+      gain: 0.13,
+      attack: 0.001,
+      decay: 0.1,
     });
-    tone({ freq: vary(190), to: 62, gain: 0.48, attack: 0.002, decay: 0.07 });
-    hiss({ from: vary(hot ? 2600 : 4200), to: 900, gain: hot ? 0.24 : 0.144, attack: 0.001, decay: 0.05 });
+    tone({ freq: vary(pitch * 1.5), to: 320, type: 'triangle', gain: 0.15, attack: 0.001, decay: 0.07 });
+    tone({ freq: vary(165), to: 46, gain: hot ? 0.62 : 0.52, attack: 0.001, decay: 0.1 });
+    hiss({ from: vary(hot ? 3000 : 4600), to: 700, gain: hot ? 0.3 : 0.2, attack: 0.001, decay: 0.045 });
+  },
+  /* 磁軌砲：先是清脆的放電，再是厚重的低頻與餘響 */
+  railShot() {
+    if (!graph) return;
+    duckMusic(0.5, 0.4);
+    hiss({ filter: 'highpass', from: 5200, to: 1500, gain: 0.4, attack: 0.001, decay: 0.12, send: 0.35 });
+    tone({
+      freq: 1900,
+      to: 90,
+      type: 'sawtooth',
+      cutoff: 6000,
+      cutoffTo: 300,
+      gain: 0.26,
+      attack: 0.001,
+      decay: 0.28,
+      send: 0.3,
+    });
+    tone({ freq: 120, to: 30, gain: 0.85, attack: 0.001, decay: 0.42 });
+    tone({ freq: 240, to: 1250, type: 'triangle', gain: 0.07, attack: 0.3, decay: 0.12, at: now() + 0.3 }); // 重新充能
+  },
+  swarm() {
+    if (tooSoon('swarm', 0.1)) return;
+    for (const delay of [0, 0.06])
+      hiss({ from: 700, to: 3400, q: 1.3, gain: 0.2, attack: 0.02, decay: 0.32, at: now() + delay });
+  },
+  dash() {
+    if (!graph) return;
+    hiss({ from: 900, to: 5200, q: 0.8, gain: 0.42, attack: 0.008, decay: 0.26, send: 0.15 });
+    tone({ freq: 210, to: 70, type: 'triangle', gain: 0.42, attack: 0.003, decay: 0.22 });
+  },
+  boostStart() {
+    if (tooSoon('boostStart', 0.4)) return;
+    hiss({ filter: 'lowpass', from: 300, to: 2600, gain: 0.42, attack: 0.05, decay: 0.6, send: 0.1 });
+    tone({ freq: 48, to: 96, gain: 0.5, attack: 0.03, decay: 0.5 });
+  },
+  dashThrough() {
+    if (!graph) return;
+    [7, 14, 19].forEach((step, i) =>
+      tone({
+        freq: note(step),
+        type: 'triangle',
+        gain: 0.14,
+        attack: 0.002,
+        decay: 0.22,
+        at: now() + i * 0.045,
+        send: 0.25,
+      }),
+    );
+  },
+  shieldHit() {
+    if (!graph) return;
+    bell({ freq: 420, ratio: 1.41, depth: 2.2, gain: 0.3, attack: 0.002, decay: 0.7, send: 0.35 });
+    hiss({ from: 3600, to: 800, q: 1.2, gain: 0.25, attack: 0.002, decay: 0.3 });
+  },
+  shieldReady() {
+    if (!graph) return;
+    tone({ freq: note(0), to: note(12), type: 'triangle', gain: 0.12, attack: 0.05, decay: 0.3, send: 0.2 });
   },
   overheat() {
     if (!graph) return;
@@ -114,6 +175,36 @@ export const sfx = {
     tone({ freq: 120, to: 30, gain: 0.42 * volume, attack: 0.003, decay: 0.7, pan });
   },
   /* 擊碎行星：衝擊 → 低頻下沉 → 碎石餘響 */
+  /* 星體塌縮：所有聲音往上吸，停頓一瞬，接著才是爆炸 */
+  collapse() {
+    if (!graph) return;
+    const SECONDS = 2.3;
+    duckMusic(0.2, SECONDS);
+    for (const detune of [-12, 12])
+      tone({
+        freq: 41,
+        to: 330,
+        type: 'sawtooth',
+        detune,
+        cutoff: 180,
+        cutoffTo: 3000,
+        q: 4,
+        gain: 0.13,
+        attack: SECONDS * 0.95,
+        decay: 0.04,
+        send: 0.2,
+      });
+    hiss({ from: 200, to: 6500, q: 1.1, gain: 0.3, attack: SECONDS * 0.96, decay: 0.04, send: 0.2 });
+    for (let i = 0; i < 9; i++)
+      tone({
+        freq: vary(75, 0.25),
+        to: 34,
+        gain: 0.34,
+        attack: 0.002,
+        decay: 0.16,
+        at: now() + SECONDS * (1 - (1 - i / 9) ** 1.6),
+      });
+  },
   planetDestroyed() {
     if (!graph) return;
     duckMusic(0.75, 2.2);
@@ -169,8 +260,23 @@ export const sfx = {
 
   /* ---- 行星攻擊 ---- */
   /* 蓄力：長度與蓄力秒數相同，音高與亮度一路升高，聽得出何時要發射 */
-  planetCharge(seconds) {
+  planetCharge(seconds, ultimate) {
     if (!graph) return;
+    // 終極技多一聲低沉的號角，聽到就知道這次不一樣
+    if (ultimate)
+      for (const step of [-24, -17, -12])
+        tone({
+          freq: note(step),
+          type: 'sawtooth',
+          cutoff: 300,
+          cutoffTo: 1500,
+          q: 2,
+          gain: 0.13,
+          attack: 0.15,
+          hold: 0.7,
+          decay: 0.8,
+          send: 0.4,
+        });
     duckMusic(0.35, seconds);
     for (const detune of [-9, 9]) {
       tone({
@@ -235,6 +341,10 @@ export const sfx = {
     } else if (kind === 'blade') {
       bell({ freq: 196, ratio: 2.76, depth: 2.4, gain: 0.368, attack: 0.004, decay: 1.1, send: 0.35 });
       hiss({ from: 6000, to: 900, q: 1.4, gain: 0.276, attack: 0.02, decay: 0.8, send: 0.3 });
+    } else if (kind === 'nova') {
+      tone({ freq: 92, to: 26, gain: 0.8, attack: 0.004, decay: 1.3, send: 0.2 });
+      hiss({ filter: 'lowpass', from: 3600, to: 180, gain: 0.5, attack: 0.01, decay: 1.5, send: 0.35 });
+      bell({ freq: 110, ratio: 1.5, depth: 3, gain: 0.2, attack: 0.01, decay: 1.6, send: 0.4 });
     } else if (kind === 'pull') {
       tone({
         freq: 62,

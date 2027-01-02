@@ -5,10 +5,14 @@ import { PLANET_ATTACKS } from '../data/planetAttacks.js';
 import { bodies, sunPos } from '../world/planets.js';
 import { updateParticles } from '../fx/particles.js';
 import { updateFx } from '../fx/explosions.js';
-import { updatePfx } from '../fx/breakup.js';
+import { updatePfx } from '../fx/pfx.js';
+import { updatePlanetBreak } from '../fx/planetBreak.js';
 import { bulletAlive } from '../combat/bullets.js';
 import { enemies, hurtEnemy } from '../combat/enemies.js';
-import { hazards, planetAttack } from '../combat/planetAttacks.js';
+import { beams, blades, hazards, waves } from '../combat/attackField.js';
+import { hitPlanet } from '../combat/damage.js';
+import { meteors } from '../combat/meteors.js';
+import { planetAttack } from '../combat/planetAttacks.js';
 import { boss, bossHit, startBoss } from '../combat/sunBoss.js';
 import { game, mode } from '../game/session.js';
 import { handleEvents } from '../game/events.js';
@@ -20,7 +24,7 @@ import { newGame, setMode, totalScore } from '../game/flow.js';
 import { step } from '../game/step.js';
 import { chooseUpgrade, offerUpgrades, selectUpgrade } from '../game/upgrades.js';
 
-const IDLE = { yaw: 0, pitch: 0, thrust: 0, boost: false, fire: false, bomb: false };
+const IDLE = { yaw: 0, pitch: 0, thrust: 0, strafe: 0, lift: 0, boost: false, fire: false, bomb: false };
 
 window.__game = {
   get game() {
@@ -32,7 +36,12 @@ window.__game = {
   bodies,
   enemies,
   hazards,
+  beams,
+  blades,
+  waves,
+  meteors,
   planetAttack,
+  hitPlanet,
   boss,
   state,
   renderer,
@@ -75,6 +84,7 @@ window.__game = {
       updateParticles(1 / 60);
       updateFx(1 / 60);
       updatePfx(1 / 60);
+      updatePlanetBreak(1 / 60);
     }
     return {
       t: game.t,

@@ -7,7 +7,7 @@ import { burst } from '../fx/particles.js';
 import { game, tmpA, tmpB, tmpC } from '../game/session.js';
 import { UPV, clearBeam, setBeam, spawnBullet } from './bullets.js';
 import { ring } from '../fx/explosions.js';
-import { pfx, pfxGeo, pfxSpikes, pfxZ } from '../fx/breakup.js';
+import { pfx, pfxGeo, pfxSpikes, pfxZ } from '../fx/pfx.js';
 import { ENEMY_TYPES, GUARD_SCALE, guardTime } from './enemyTypes.js';
 import { eShot, enemies } from './enemies.js';
 import { segDist, tmpD, tmpE } from '../game/score.js';

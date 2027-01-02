@@ -7,12 +7,13 @@ import { bodies } from '../world/planets.js';
 import { belt, rings } from '../world/asteroids.js';
 import { orbs } from '../world/orbs.js';
 import { updateOrbits } from '../world/orbits.js';
-import { emit } from '../fx/particles.js';
 import { updateDebris } from '../fx/debris.js';
 import { checkSurroundings, updateFlight } from '../player/flight.js';
 import { collideField, destroyPlanet, prepField, targetPlanet } from '../combat/damage.js';
 import { updateDrones } from '../combat/enemies.js';
+import { updateMeteors } from '../combat/meteors.js';
 import { updatePlanetAttacks } from '../combat/planetAttacks.js';
+import { updatePowers } from '../combat/powers.js';
 import { updateProjectiles } from '../combat/projectiles.js';
 import { startBoss, updateBoss } from '../combat/sunBoss.js';
 import { updateWeapons } from '../combat/weapons.js';
@@ -36,10 +37,12 @@ export function step(dt, input) {
   collectOrbs(dt);
 
   updatePlanetAttacks(dt);
+  updateMeteors(dt);
   updateBoss(dt);
   runTimers(dt);
 
   updateWeapons(dt, input);
+  updatePowers(dt);
   updateProjectiles(dt);
   updateDrones(dt);
   updateDebris(dt);
@@ -62,11 +65,7 @@ function updatePlanetCondition(dt) {
     if (planet.state === 'dying') {
       planet.dyingT -= dt;
       planet.u.dmg.value = 1;
-      planet.u.flash.value = 0.5 + 0.5 * Math.sin(game.t * 40);
-      for (let i = 0; i < 2; i++) {
-        const offset = planet.scratch.randomDirection().multiplyScalar(planet.R).add(planet.pos);
-        emit(offset.x, offset.y, offset.z, 0, 0, 0, 0.5, Math.max(2, planet.R * 0.05), 1, 0.55, 0.2);
-      }
+      planet.u.flash.value = 0.22 + 0.22 * Math.sin(game.t * 40);
       if (planet.dyingT <= 0) destroyPlanet(planet);
     } else {
       const wear = 1 - planet.hp / planet.maxHp;

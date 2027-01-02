@@ -51,6 +51,7 @@ export let mouseNDC = { x: 0, y: 0 },
   mouseSeen = false,
   touchMode = false,
   btnBoost = false,
+  btnDash = false,
   btnFire = false,
   btnThrust = false,
   btnBrake = false;
@@ -232,6 +233,9 @@ holdBtn($('bBrake'), function (v) {
 holdBtn($('bBoost'), function (v) {
   btnBoost = v;
 });
+holdBtn($('bDash'), function (v) {
+  btnDash = v;
+});
 holdBtn($('bFire'), function (v) {
   btnFire = v;
 });
@@ -284,7 +288,15 @@ export function gatherInput() {
   dpitch *= settings.sensitivity;
   const bomb = state.bombReq;
   state.bombReq = false;
+  const shift = !!(state.keys.ShiftLeft || state.keys.ShiftRight);
+  // 觸控沒有平移鍵：側閃方向取自搖桿，沒推搖桿時左右輪流
+  const stick = state.touchStick;
+  const tilted = stick && Math.hypot(stick.dx, stick.dy) > 0.3;
   return {
+    scoped: isScoped(),
+    dash: touchMode ? btnDash : shift,
+    dashX: btnDash ? (tilted ? stick.dx : game.dashX < 0 ? 1 : -1) : 0,
+    dashY: btnDash && tilted ? -stick.dy : 0,
     yaw: yaw,
     pitch: pitch,
     dyaw: dyaw,
@@ -295,8 +307,7 @@ export function gatherInput() {
     strafe:
       (state.keys.KeyD || state.keys.ArrowRight ? 1 : 0) - (state.keys.KeyA || state.keys.ArrowLeft ? 1 : 0),
     lift: (state.keys.Space ? 1 : 0) - (state.keys.KeyC || state.keys.KeyQ ? 1 : 0),
-    boost: !!(state.keys.ShiftLeft || state.keys.ShiftRight || btnBoost),
-    brake: false,
+    boost: shift || btnBoost,
     fire: !!(state.mouseL || btnFire || state.keys.KeyJ),
     bomb: bomb,
   };

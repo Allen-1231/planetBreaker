@@ -65,51 +65,6 @@ body.play #c {
   pointer-events: none;
   overflow: hidden;
 }
-#cross {
-  position: fixed;
-  left: 0;
-  top: 0;
-  width: 34px;
-  height: 34px;
-  margin: -17px 0 0 -17px;
-  z-index: 2;
-  pointer-events: none;
-  display: none;
-  will-change: transform;
-}
-#cross i {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid rgba(127, 227, 255, 0.85);
-  box-shadow: 0 0 8px rgba(127, 227, 255, 0.5);
-}
-#cross i::before,
-#cross i::after {
-  content: '';
-  position: absolute;
-  background: rgba(127, 227, 255, 0.9);
-}
-#cross i::before {
-  left: 50%;
-  top: -6px;
-  width: 1.5px;
-  height: 46px;
-  margin-left: -0.75px;
-  opacity: 0.5;
-}
-#cross i::after {
-  top: 50%;
-  left: -6px;
-  height: 1.5px;
-  width: 46px;
-  margin-top: -0.75px;
-  opacity: 0.5;
-}
-#cross.hot i {
-  border-color: var(--danger);
-  box-shadow: 0 0 8px var(--danger);
-}
 #aim {
   position: fixed;
   left: 0;
@@ -123,9 +78,6 @@ body.play #c {
   pointer-events: none;
   display: none;
   will-change: transform;
-}
-body.play #cross {
-  display: block;
 }
 body.play:not(.touch) #aim {
   display: block;
@@ -161,16 +113,6 @@ body.pick #news {
 }
 body.pl #aim {
   display: none !important;
-}
-body.pick #cross {
-  display: block;
-  opacity: 0.45;
-}
-#cross.lock i {
-  border-color: #ff7a4a;
-  box-shadow: 0 0 12px #ff7a4a;
-  border-radius: 4px;
-  transform: rotate(45deg) scale(0.85);
 }
 #combo {
   display: none;
@@ -232,62 +174,163 @@ body.pick #cross {
   gap: 12px;
 }
 .ucard {
+  --tone: var(--accent);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   align-items: flex-start;
   text-align: left;
   padding: 16px 16px 14px;
-  min-height: 150px;
+  min-height: 190px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: rgba(8, 14, 26, 0.86);
+  border-top: 3px solid var(--tone);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 16%, #0a1120), #080e1a 62%);
   color: var(--fg);
   cursor: pointer;
   font: inherit;
   transition:
     border-color 0.15s,
     transform 0.15s,
-    background 0.15s;
+    box-shadow 0.15s;
 }
-.ucard.sel {
-  border-color: var(--accent);
-  background: rgba(14, 34, 56, 0.95);
-  box-shadow:
-    0 0 0 2px var(--accent),
-    0 0 26px rgba(127, 227, 255, 0.35);
-  transform: translateY(-3px);
+.ucard.fire,
+#owned .fire {
+  --tone: #ff8a5a;
+}
+.ucard.aid,
+#owned .aid {
+  --tone: #6fe0b0;
+}
+.ucard.heat,
+#owned .heat {
+  --tone: #ffc24a;
+}
+.ucard.life,
+#owned .life {
+  --tone: #6fa8ff;
+}
+.ucard.move,
+#owned .move {
+  --tone: #c79aff;
 }
 .ucard:hover,
-.ucard:focus-visible {
-  border-color: var(--accent);
-  background: rgba(14, 26, 44, 0.92);
-  transform: translateY(-3px);
+.ucard:focus-visible,
+.ucard.sel {
+  border-color: var(--tone);
+  transform: translateY(-4px);
   outline: none;
 }
+.ucard.sel {
+  box-shadow:
+    0 0 0 2px var(--tone),
+    0 0 30px color-mix(in srgb, var(--tone) 45%, transparent);
+}
+.ucard svg,
+#owned svg {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.utop {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+}
+.utop svg {
+  width: 34px;
+  height: 34px;
+}
+.utag {
+  font-size: 13px;
+  color: var(--tone);
+}
+.utop kbd {
+  margin-left: auto;
+}
 .ucard b {
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 700;
 }
-.ucard .uk {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: #021018;
-  background: var(--accent);
-  border-radius: 4px;
-  padding: 0 7px;
-}
 .ucard .ud {
-  font-size: 13px;
-  color: #b3c0d4;
-  line-height: 1.5;
+  font-size: 14px;
+  color: #c3cede;
+  line-height: 1.55;
 }
 .ucard .ul {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
   margin-top: auto;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--warm);
+  font-size: 12.5px;
+  color: var(--tone);
+}
+.dots {
+  display: flex;
+  gap: 5px;
+}
+.dots i {
+  width: 14px;
+  height: 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.dots i.on {
+  background: var(--tone);
+}
+.dots i.next {
+  background: var(--tone);
+  animation: nextLevel 1s ease-in-out infinite alternate;
+}
+@keyframes nextLevel {
+  from {
+    opacity: 0.25;
+  }
+}
+#owned {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: #c3cede;
+}
+#owned[hidden] {
+  display: none;
+}
+#owned span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+#owned svg {
+  width: 17px;
+  height: 17px;
+}
+#chips {
+  display: flex;
+  gap: 6px;
+}
+.chip {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #c3cede;
+  background: rgba(8, 20, 34, 0.7);
+  border: 1px solid var(--line);
+}
+.chip.on {
+  color: #bfe0ff;
+  border-color: #6fa8ff;
+}
+.chip[hidden] {
+  display: none;
 }
 @media (max-width: 680px) {
   #cards {
@@ -735,6 +778,14 @@ button.primary:hover {
   width: 62px;
   height: 62px;
   font-size: 13px;
+}
+#bDash {
+  right: calc(max(18px, env(safe-area-inset-right, 0px)) + 186px);
+  bottom: max(22px, env(safe-area-inset-bottom, 0px));
+  width: 66px;
+  height: 66px;
+  font-size: 13px;
+  border-color: #c79aff;
 }
 #bThrust {
   right: calc(max(18px, env(safe-area-inset-right, 0px)) + 108px);
@@ -1227,6 +1278,10 @@ body.short #news {
   gap: 3px;
   pointer-events: none;
   text-shadow: 0 1px 3px #000;
+  padding: 6px 8px;
+  margin: 0 0 -6px -8px;
+  border-radius: 6px;
+  background: rgba(3, 7, 14, 0.55);
 }
 body.play #hpList,
 body.pause #hpList,
@@ -1288,8 +1343,7 @@ body.scoped #hpList {
 #hpList .guard .hb i {
   background: linear-gradient(90deg, #ffd27a, #ffa83a);
 }
-body.scoped #canopy,
-body.scoped #cross {
+body.scoped #canopy {
   display: none !important;
 }
 .card {
@@ -1466,43 +1520,6 @@ body.touch .rules .t {
   }
 }
 
-/* ---------- 命中標記：顏色代表打中什麼 ---------- */
-#cross:not([data-hit=''])::before,
-#cross:not([data-hit=''])::after {
-  content: '';
-  position: absolute;
-  inset: 1px;
-  background:
-    linear-gradient(var(--hit), var(--hit)) 0 50% / 9px 2px no-repeat,
-    linear-gradient(var(--hit), var(--hit)) 100% 50% / 9px 2px no-repeat;
-}
-#cross::before {
-  transform: rotate(45deg);
-}
-#cross::after {
-  transform: rotate(-45deg);
-}
-#cross {
-  --hit: #fff;
-}
-#cross[data-hit='weak'] {
-  --hit: #ffd24a;
-}
-#cross[data-hit='enemy'] {
-  --hit: #ff9a5a;
-}
-#cross[data-hit='kill'] {
-  --hit: #ff3a2a;
-}
-#cross[data-hit='rock'] {
-  --hit: #9aa7b8;
-}
-#cross[data-hit='kill']::before,
-#cross[data-hit='kill']::after {
-  inset: -7px;
-  background-size: 15px 3px;
-}
-
 /* ---------- 行星攻擊警告 ---------- */
 #attack {
   position: fixed;
@@ -1551,6 +1568,15 @@ body.touch .rules .t {
 }
 #attack.fire {
   background: rgba(120, 18, 10, 0.86);
+}
+#attack.ultimate {
+  border-width: 2px;
+  box-shadow:
+    0 0 0 1px rgba(255, 210, 74, 0.5),
+    0 0 34px rgba(255, 74, 58, 0.55);
+}
+#attack.ultimate b {
+  color: #ffd24a;
 }
 #attack.exposed {
   background: rgba(58, 42, 4, 0.84);

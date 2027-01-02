@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glowTex } from '../core/glow.js';
 import { TAU, V3, scene } from '../core/scene.js';
 import { BELT_R } from '../data/solarSystem.js';
 import { bodies } from './planets.js';
@@ -162,6 +163,11 @@ export function fieldCands(f, x, z, r) {
   const dust = new THREE.Points(
     dgeo,
     new THREE.PointsMaterial({
+      map: glowTex([
+        [0, 'rgba(255,255,255,1)'],
+        [0.4, 'rgba(255,255,255,0.5)'],
+        [1, 'rgba(255,255,255,0)'],
+      ]),
       size: 3.2,
       sizeAttenuation: true,
       vertexColors: true,
